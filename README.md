@@ -25,7 +25,7 @@ Pocket is read-only analytics. It never holds keys, never signs transactions and
 Prices and market data come from the **[CoinGecko API](https://www.coingecko.com/en/api?utm_source=netropocket&utm_medium=referral)**. Every data screen in the app shows "by CoinGecko" with the CoinGecko mark. The CoinGecko key lives only on our server and is never shipped in the APK.
 
 ## Install (judges)
-1. Download `NetroPocket-1.2.0.apk` (or the always-latest `NetroPocket.apk`) from the [latest release](../../releases/latest), or tap **Download for Android** on [pocket.netroverthq.com](https://pocket.netroverthq.com).
+1. Download `NetroPocket-1.2.1.apk` (or the always-latest `NetroPocket.apk`) from the [latest release](../../releases/latest), or tap **Download for Android** on [pocket.netroverthq.com](https://pocket.netroverthq.com).
 2. On your Seeker or any Android 8+ phone, open the file and allow installs from this source.
 3. You need a Solana wallet app with Mobile Wallet Adapter (Seeker's built-in wallet, Phantom or Solflare).
 4. Open Netro Pocket, tap **Connect wallet** and approve the sign-in message. Your wallet tab fills in within a few seconds. Linking Netro Signal (Practice tab) is optional.
@@ -52,6 +52,7 @@ pocketq.py inside the Netro Signal bot process → practice.writeoff (same lock 
 
 ## Security (1.2.0)
 - Sign-in message is bound to the domain, app, chain, nonce, issued-at and expiry, verified server-side, with replay protection. Link codes are one-time.
+- The app talks to the API with OkHttp: typed errors (dns, tls, timeout), silent retries for reads, never replays a POST, real certificate checks. If a phone's DNS is stale or filtered, it falls back to the server's fixed address while still validating the certificate for the real hostname.
 - Sessions are random server-side tokens: 7 days, refreshed with rotation, 30 days at most from the signature, revoked on sign out and unlink.
 - The app stores the session in Android Keystore-encrypted storage, allows HTTPS only, and disables backups.
 - API host is `pocket.netroverthq.com`, with `96-30-198-115.sslip.io` as a fallback. Rate limits per IP and per wallet on every endpoint, stricter on sign-in, link and write-off.

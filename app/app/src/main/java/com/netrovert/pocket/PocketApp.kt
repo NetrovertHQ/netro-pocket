@@ -9,5 +9,5 @@ class PocketApp : Application() {
         applySavedTheme(base)
         super.attachBaseContext(base)
     }
-    override fun onCreate() { super.onCreate(); MoveWorker.channel(this) }
+    override fun onCreate() { super.onCreate(); Net.appContext = applicationContext; MoveWorker.channel(this) }
 }

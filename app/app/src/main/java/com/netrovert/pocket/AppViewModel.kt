@@ -86,17 +86,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (screen == Screen.Home) refresh()
     }
 
-    fun prefetchChallenge() = viewModelScope.launch {
-        val r = Api.get("/challenge"); if (r.ok) { challenge = r.body; challengeAt = System.currentTimeMillis() }
+    private var challengeJob: Job? = null
+    /** The server accepts a challenge for 5 minutes and the wallet hand-off takes a while, so only use one up to 2.5 minutes old. */
+    private fun challengeFresh() = challenge != null && System.currentTimeMillis() - challengeAt <= 150_000
+    private suspend fun fetchChallenge(): ApiResult {
+        val r = Api.get("/challenge")   // retries silently with backoff before it ever reports a failure
+        if (r.ok) { challenge = r.body; challengeAt = System.currentTimeMillis() }
+        return r
+    }
+    /** One fetch at a time: a tap while the start-up fetch is still running waits for it instead of racing it. */
+    fun prefetchChallenge(): Job {
+        challengeJob?.takeIf { it.isActive }?.let { return it }
+        return viewModelScope.launch { fetchChallenge() }.also { challengeJob = it }
     }
 
     fun connect(sender: ActivityResultSender) = viewModelScope.launch {
         if (busy) return@launch
         busy = true; error = null
         try {
-            if (challenge == null || System.currentTimeMillis() - challengeAt > 8 * 60_000) {
-                val r = Api.get("/challenge"); if (!r.ok) { error = r.message; return@launch }
-                challenge = r.body; challengeAt = System.currentTimeMillis()
+            if (!challengeFresh()) {
+                challengeJob?.takeIf { it.isActive }?.join()
+                if (!challengeFresh()) { val r = fetchChallenge(); if (!r.ok) { error = r.message; return@launch } }
             }
             val msg = challenge!!.getString("message"); challenge = null
             when (val out = mwa.connectAndSign(sender, msg)) {
