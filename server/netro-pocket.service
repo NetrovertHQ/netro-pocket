@@ -1,0 +1,25 @@
+[Unit]
+Description=Netro Pocket API (read-only on bot data, CoinGecko proxy)
+After=network.target
+
+[Service]
+User=netro
+WorkingDirectory=/home/netro/pocket
+EnvironmentFile=/home/netro/.netro_signal.env.systemd
+EnvironmentFile=/home/netro/pocket/pocket.env
+ExecStart=/home/netro/pocket/venv/bin/python pocketapi.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/netro/pocket/data
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=200M
+
+[Install]
+WantedBy=multi-user.target

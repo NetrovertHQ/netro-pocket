@@ -1,0 +1,70 @@
+package com.netrovert.pocket
+
+import android.Manifest
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.solana.mobilewalletadapter.clientlib.ActivityResultSender
+
+class MainActivity : ComponentActivity() {
+    private val vm: AppViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(SystemBarStyle.dark(0xFF0D0E11.toInt()), SystemBarStyle.dark(0xFF0D0E11.toInt()))
+        val sender = ActivityResultSender(this)  // must be created before the activity is STARTED
+        setContent {
+            PocketTheme {
+                val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> vm.setNotify(ok) }
+                val askNotify = { if (Build.VERSION.SDK_INT >= 33) perm.launch(Manifest.permission.POST_NOTIFICATIONS) else vm.setNotify(true) }
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                    when (vm.screen) {
+                        Screen.Link -> vm.offerClipboard(readClip())
+                        Screen.Home -> if (vm.me == null || System.currentTimeMillis() / 1000 - (vm.me?.generated ?: 0) > 60) vm.refresh()
+                        else -> {}
+                    }
+                }
+                Box(Modifier.fillMaxSize().background(C.bg)) {
+                    AnimatedContent(vm.screen, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) }, label = "screen") { s ->
+                        when (s) {
+                            Screen.Welcome -> WelcomeScreen(vm) { vm.connect(sender) }
+                            Screen.Link -> LinkScreen(vm)
+                            Screen.Home -> { HomeScreen(vm, askNotify); WriteOffSheet(vm) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Android only lets apps read the clipboard while focused, so check again once focus lands.
+        if (hasFocus && vm.screen == Screen.Link) vm.offerClipboard(readClip())
+    }
+
+    private fun readClip(): String? = runCatching {
+        val cm = getSystemService(ClipboardManager::class.java)
+        cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+    }.getOrNull()
+}

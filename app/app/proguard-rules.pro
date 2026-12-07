@@ -1,0 +1,3 @@
+-keep class com.solana.mobilewalletadapter.** { *; }
+-dontwarn com.solana.**
+-dontwarn org.bouncycastle.**

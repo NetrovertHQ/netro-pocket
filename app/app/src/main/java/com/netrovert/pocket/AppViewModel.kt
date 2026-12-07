@@ -1,0 +1,166 @@
+package com.netrovert.pocket
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.solana.mobilewalletadapter.clientlib.ActivityResultSender
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+enum class Screen { Welcome, Link, Home }
+enum class WPhase { Checking, Confirm, Blocked, Working, Done, Failed }
+data class WriteOff(val pos: Position, val phase: WPhase, val livePrice: Double? = null, val message: String? = null)
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    val store = Store(app)
+    private val wallet = Wallet(store)
+
+    var screen by mutableStateOf(when { store.session == null -> Screen.Welcome; !store.linked -> Screen.Link; else -> Screen.Home })
+    var busy by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var linkCode by mutableStateOf("")
+
+    var me by mutableStateOf(store.lastMe?.let { runCatching { parseMe(JSONObject(it)) }.getOrNull() })
+    var meError by mutableStateOf<String?>(null)
+    var refreshing by mutableStateOf(false)
+    var market by mutableStateOf(store.lastMarket?.let { runCatching { parseMarket(JSONObject(it)) }.getOrNull() })
+    var marketError by mutableStateOf<String?>(null)
+    var notifyOn by mutableStateOf(store.notifyOn)
+    var threshold by mutableStateOf(store.threshold)
+
+    var writeOff by mutableStateOf<WriteOff?>(null)
+
+    /** Step 1: ask the bot (its own price path) whether this bag still has a live price or a working pool. */
+    fun startWriteOff(p: Position) {
+        writeOff = WriteOff(p, WPhase.Checking)
+        viewModelScope.launch {
+            val r = Api.post("/bag/check", JSONObject().put("token", p.token), store.session)
+            if (writeOff?.pos?.token != p.token) return@launch
+            val b = r.body
+            writeOff = when {
+                r.code == 401 -> { writeOff = null; signOut(); error = r.message; return@launch }
+                !r.ok || !b.optBoolean("ok") && b.optBoolean("gone") -> WriteOff(p, WPhase.Failed, message = if (b.optBoolean("gone")) "You don't hold that one anymore." else r.message)
+                !b.optBoolean("ok") -> WriteOff(p, WPhase.Failed, message = b.optString("text").ifBlank { r.message })
+                !b.optBoolean("dead") -> WriteOff(p, WPhase.Blocked, livePrice = b.optDouble("price").takeIf { !it.isNaN() })
+                else -> WriteOff(p, WPhase.Confirm, livePrice = if (b.isNull("price")) null else b.optDouble("price").takeIf { !it.isNaN() && it > 0 })
+            }
+        }
+    }
+
+    /** Step 2: the bot runs its own /writeoff for this exact bag. No cash is added. */
+    fun confirmWriteOff() {
+        val w = writeOff ?: return
+        if (w.phase != WPhase.Confirm) return
+        writeOff = w.copy(phase = WPhase.Working)
+        viewModelScope.launch {
+            val r = Api.post("/bag/writeoff", JSONObject().put("token", w.pos.token), store.session)
+            val ok = r.ok && r.body.optBoolean("ok")
+            writeOff = if (ok) w.copy(phase = WPhase.Done, message = "Written off. Logged as a -100% trade in your history.")
+                       else w.copy(phase = WPhase.Failed, message = r.body.optString("text").ifBlank { r.message })
+            if (ok) { kotlinx.coroutines.delay(1100); if (writeOff?.phase == WPhase.Done) writeOff = null }
+            meJob?.cancel(); refresh()
+        }
+    }
+
+    fun dismissWriteOff() { writeOff = null }
+
+    private var challenge: JSONObject? = null
+    private var challengeAt = 0L
+    private var meJob: Job? = null
+
+    init {
+        if (screen == Screen.Welcome) prefetchChallenge()
+        if (screen == Screen.Home) refresh()
+    }
+
+    fun prefetchChallenge() = viewModelScope.launch {
+        val r = Api.get("/challenge"); if (r.ok) { challenge = r.body; challengeAt = System.currentTimeMillis() }
+    }
+
+    fun connect(sender: ActivityResultSender) = viewModelScope.launch {
+        if (busy) return@launch
+        busy = true; error = null
+        try {
+            if (challenge == null || System.currentTimeMillis() - challengeAt > 8 * 60_000) {
+                val r = Api.get("/challenge"); if (!r.ok) { error = r.message; return@launch }
+                challenge = r.body; challengeAt = System.currentTimeMillis()
+            }
+            val msg = challenge!!.getString("message"); challenge = null
+            when (val out = wallet.connectAndSign(sender, msg)) {
+                is Wallet.Out.Failed -> { error = out.message; prefetchChallenge() }
+                is Wallet.Out.Signed -> {
+                    val r = Api.post("/auth", JSONObject().put("wallet", out.wallet).put("message", msg).put("signature", out.signatureB64))
+                    if (!r.ok) { error = r.message; prefetchChallenge(); return@launch }
+                    store.session = r.body.getString("session"); store.wallet = out.wallet
+                    store.linked = r.body.optBoolean("linked")
+                    if (store.linked) { screen = Screen.Home; refresh() } else screen = Screen.Link
+                }
+            }
+        } finally { busy = false }
+    }
+
+    /** Called when the Link screen resumes: if the clipboard holds a fresh bot code, link right away. */
+    fun offerClipboard(text: String?) {
+        val m = text?.let { Regex("NP-[A-Z2-7]{37}").find(it.uppercase()) }?.value ?: return
+        if (m == linkCode && (busy || error != null)) return
+        linkCode = m; link()
+    }
+
+    fun link() = viewModelScope.launch {
+        if (busy) return@launch
+        val code = linkCode.trim().uppercase()
+        if (!code.startsWith("NP-")) { error = "Paste the code that starts with NP- from the bot."; return@launch }
+        busy = true; error = null
+        try {
+            val r = Api.post("/link", JSONObject().put("code", code), store.session)
+            when {
+                r.ok -> { store.linked = true; linkCode = ""; screen = Screen.Home; refresh() }
+                r.code == 401 -> { signOut(); error = r.message }
+                else -> error = r.message
+            }
+        } finally { busy = false }
+    }
+
+    fun refresh(pull: Boolean = false) {
+        if (meJob?.isActive == true) return
+        meJob = viewModelScope.launch {
+            refreshing = pull; meError = null
+            launch { loadMarket() }
+            val r = Api.get("/me", store.session)
+            when {
+                r.ok -> { me = parseMe(r.body); store.lastMe = r.body.toString() }
+                r.code == 401 -> { signOut(); error = r.message }
+                r.code == 409 -> { store.linked = false; screen = Screen.Link }
+                else -> meError = r.message
+            }
+            refreshing = false
+        }
+    }
+
+    private suspend fun loadMarket() {
+        val r = Api.get("/market")
+        if (r.ok) { market = parseMarket(r.body); store.lastMarket = r.body.toString(); marketError = null } else marketError = r.message
+    }
+
+    fun setNotify(on: Boolean) {
+        notifyOn = on; store.notifyOn = on
+        if (on) { store.notified = JSONObject(); MoveWorker.schedule(getApplication()) } else MoveWorker.cancel(getApplication())
+    }
+
+    fun chooseThreshold(v: Int) { threshold = v; store.threshold = v }
+
+    fun unlink() = viewModelScope.launch {
+        busy = true
+        Api.post("/unlink", JSONObject(), store.session)
+        store.linked = false; store.lastMe = null; me = null; busy = false; screen = Screen.Link
+    }
+
+    fun signOut() {
+        MoveWorker.cancel(getApplication()); store.signOut(); notifyOn = false; store.notifyOn = false
+        me = null; screen = Screen.Welcome; prefetchChallenge()
+    }
+}
