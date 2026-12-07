@@ -91,3 +91,46 @@ fun parseWallet(j: JSONObject): WalletData {
         sy.optBoolean("running"), sy.optInt("done"), sy.optInt("total"), sy.optString("error").ifBlank { null }.takeIf { it != "null" },
         j.optBoolean("linked"), j.optLong("generated"))
 }
+
+// ---------------- Watchlist ("Your tokens") ----------------
+data class Watched(val mint: String, val symbol: String)
+data class WatchQuote(val mint: String, val symbol: String, val name: String, val price: Double, val change24: Double?)
+data class WatchResult(val quotes: List<WatchQuote>, val unknown: List<String>)
+
+fun parseTokens(j: JSONObject): WatchResult {
+    val q = j.optJSONArray("tokens").objs().mapNotNull { o ->
+        o.d("price")?.takeIf { it > 0 }?.let { WatchQuote(o.optString("mint"), o.optString("symbol", "?"), o.optString("name"), it, o.d("change_24h")) }
+    }
+    val u = j.optJSONArray("unknown")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+    return WatchResult(q, u)
+}
+
+object Watch {
+    const val MAX = 10
+    private val B58 = Regex("^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+    fun looksLikeMint(s: String) = B58.matches(s)
+
+    class Alert(val mint: String, val symbol: String, val pct: Double, val price: Double)
+    class Round(val alerts: List<Alert>, val next: JSONObject)
+
+    /**
+     * One 15-minute check for the watched tokens. The first sighting of a token only records its price (the baseline).
+     * Later, when the price is at least [threshold] percent away from the baseline, it alerts and moves the baseline to now.
+     * Mints in [skip] (already an open bag, which has its own alert) never alert this round and keep their baseline.
+     * A token with no quote this round keeps its old baseline. Tokens no longer watched are dropped.
+     */
+    fun evaluate(watched: List<String>, quotes: List<WatchQuote>, seen: JSONObject, threshold: Int, skip: Set<String>): Round {
+        val next = JSONObject(); val alerts = mutableListOf<Alert>()
+        val by = quotes.associateBy { it.mint }
+        for (m in watched) {
+            val base = if (seen.has(m)) seen.optDouble(m).takeIf { !it.isNaN() && it > 0 } else null
+            val q = by[m]
+            if (q == null) { if (base != null) next.put(m, base); continue }
+            if (base == null) { next.put(m, q.price); continue }
+            if (m in skip) { next.put(m, base); continue }
+            val pct = (q.price / base - 1) * 100
+            if (kotlin.math.abs(pct) >= threshold) { alerts += Alert(m, q.symbol, pct, q.price); next.put(m, q.price) } else next.put(m, base)
+        }
+        return Round(alerts, next)
+    }
+}

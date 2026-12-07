@@ -131,6 +131,34 @@ def market():
     return out
 
 
+MAX_WATCH = 10
+B58RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+
+
+def tokens(mints):
+    """Watchlist lookup: [{mint, symbol, name, price, change_24h}] for Solana mints CoinGecko can price, plus the ones it can't.
+    Reuses the same helpers and 60 s shared caches as the wallet and bag prices. Returns (status, body)."""
+    seen = []
+    for m in mints:
+        if not isinstance(m, str) or not B58RE.match(m): return 400, {"error": "bad_mint", "message": "That doesn't look like a Solana token address."}
+        if m not in seen: seen.append(m)
+    if not seen: return 400, {"error": "bad_request", "message": "Nothing to look up."}
+    if len(seen) > MAX_WATCH: return 400, {"error": "too_many", "message": f"You can watch up to {MAX_WATCH} tokens."}
+    err0 = STATS["cg_errors"]
+    info = walletpnl.token_info(cg, seen)
+    px = prices("solana", seen)
+    out, unknown = [], []
+    for m in seen:
+        meta = info.get(m) or {}; v = px.get(m.lower())
+        price = v[0] if v else meta.get("price")
+        if meta.get("symbol") is None or price is None or not (price > 0): unknown.append(m); continue   # CoinGecko must know the token by its exact address
+        out.append({"mint": m, "symbol": meta["symbol"], "name": meta.get("name") or "", "price": price,
+                    "change_24h": None if not v or v[1] is None else round(v[1], 2)})
+    if not out and STATS["cg_errors"] > err0:
+        return 503, {"error": "busy", "message": "Price data is resting. Try again in a moment."}
+    return 200, {"tokens": out, "unknown": unknown, "updated": int(time.time()), "attribution": "Data by CoinGecko"}
+
+
 def me(wallet):
     chat = chat_for(wallet)
     if not chat: return 409, {"error": "not_linked", "message": "Link your Telegram first."}
@@ -182,7 +210,7 @@ def bag_action(wallet, token, action):
 # ---------- HTTP ----------
 # (rule name) -> (per-IP limit, per-wallet limit, window seconds). Wallet limits apply once a session or wallet is known.
 RULES = {
-    "health": (60, None, 60), "challenge": (15, None, 60), "market": (30, None, 60), "wallet": (60, 30, 60), "me": (60, 30, 60),
+    "health": (60, None, 60), "challenge": (15, None, 60), "market": (30, None, 60), "tokens": (60, 30, 60), "wallet": (60, 30, 60), "me": (60, 30, 60),
     "auth": (20, 10, 60), "refresh": (20, 12, 60), "signout": (20, 12, 60), "link": (12, 5, 600), "check": (20, 12, 60),
     "writeoff": (10, 5, 60), "unlink": (10, 6, 600),
 }
@@ -232,10 +260,10 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         rule = {"/pocket/api/health": "health", "/pocket/api/challenge": "challenge", "/pocket/api/market": "market",
-                "/pocket/api/wallet": "wallet", "/pocket/api/me": "me"}.get(path)
+                "/pocket/api/wallet": "wallet", "/pocket/api/me": "me", "/pocket/api/tokens": "tokens"}.get(path)
         if not rule: return self._json(404, {"error": "not_found"})
-        w = self._wallet() if rule in ("wallet", "me") else None
-        if rule in ("wallet", "me") and not w: 
+        w = self._wallet() if rule in ("wallet", "me", "tokens") else None
+        if rule in ("wallet", "me", "tokens") and not w: 
             if self._limit(rule): return
             return self._json(401, {"error": "signed_out", "message": "Please sign in again."})
         q = parse_qs(urlparse(self.path).query); force = q.get("refresh") == ["1"]
@@ -255,6 +283,9 @@ class H(BaseHTTPRequestHandler):
                 out["linked"] = bool(chat_for(w))
                 return self._json(200, out)
             if rule == "me": return self._json(*me(w))
+            if rule == "tokens":
+                raw = (q.get("mints") or [""])[0]
+                return self._json(*tokens([x for x in raw.split(",") if x][:MAX_WATCH + 1]))
         except Exception as e:
             sys.stderr.write(f"pocket error {type(e).__name__}: {e}\n"); return self._json(500, {"error": "server", "message": "Something went wrong. Pull to try again."})
 

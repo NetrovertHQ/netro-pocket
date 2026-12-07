@@ -18,6 +18,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -32,7 +34,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +49,8 @@ import androidx.compose.ui.unit.sp
 
 const val BOT_LINK = "https://t.me/netrosignal_bot?start=pocket"
 const val CG_LINK = "https://www.coingecko.com/en/api?utm_source=netropocket&utm_medium=referral"
+
+fun versionName(ctx: android.content.Context): String = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
 
 fun open(ctx: android.content.Context, url: String) = runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 
@@ -375,7 +381,86 @@ fun LazyListScope.market(vm: AppViewModel) {
         vm.marketError != null -> item(key = "me") { Notice("Market data is resting", vm.marketError!!, "Try again") { vm.refresh() } }
         else -> { item { Skel(h = 84.dp, radius = 18.dp) }; items(4) { Skel(h = 64.dp, radius = 16.dp) } }
     }
+    yourTokens(vm)
     item(key = "attr") { Attribution("Data by CoinGecko") }
+}
+
+private fun LazyListScope.yourTokens(vm: AppViewModel) {
+    item(key = "ytT") { SectionTitle("Your tokens") }
+    if (vm.watch.isEmpty()) {
+        item(key = "yt0") { Card {
+            Text("Follow any Solana token", color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Spacer(Modifier.height(4.dp))
+            Text("Paste a token address to see its price here and get a phone alert when it moves.", color = C.muted, fontSize = 13.sp, lineHeight = 18.sp)
+        } }
+    } else {
+        items(vm.watch, key = { "w" + it.mint }) { t ->
+            val q = vm.quotes[t.mint]
+            Row(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(16.dp)).background(C.card).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(t.symbol.trimStart('$'), color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(Fmt.price(q?.price), color = C.text, fontWeight = FontWeight.SemiBold)
+                    Text(if (q == null) "no price right now" else Fmt.pct(q.change24, 2), color = if (q == null) C.muted else C.pnl(q.change24), fontSize = 13.sp)
+                }
+                IconButton(onClick = { vm.removeToken(t.mint) }) { Icon(Icons.Filled.Close, "Remove ${t.symbol}", tint = C.muted) }
+            }
+        }
+    }
+    item(key = "ytA") {
+        Column {
+            OutlinedButton(onClick = { vm.openAdd() }, enabled = vm.watch.size < Watch.MAX, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                Icon(Icons.Filled.Add, null); Spacer(Modifier.width(8.dp)); Text("Add a token (${vm.watch.size}/${Watch.MAX})")
+            }
+            if (vm.watch.size >= Watch.MAX) Text("You can watch up to ${Watch.MAX} tokens. Remove one to add another.", color = C.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp))
+            if (vm.watch.isNotEmpty() && !vm.notifyOn) Text("Turn on Big move alerts in Settings to get a phone alert when these move.", color = C.muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp))
+        }
+    }
+}
+
+// ---------------- Add a token ----------------
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddTokenSheet(vm: AppViewModel) {
+    if (!vm.addOpen) return
+    val clip = LocalClipboardManager.current
+    ModalBottomSheet(onDismissRequest = { vm.closeAdd() }, containerColor = C.card, dragHandle = { BottomSheetDefaults.DragHandle(color = C.line) }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp).animateContentSize()) {
+            Text("Add a token", color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text("Paste the token's Solana address (mint). Pocket shows its price first, then you confirm.", color = C.muted, fontSize = 14.sp, lineHeight = 20.sp)
+            Spacer(Modifier.height(14.dp))
+            val f = vm.addFound
+            if (f == null) {
+                OutlinedTextField(value = vm.addInput, onValueChange = { vm.editAdd(it) }, singleLine = true, placeholder = { Text("Token address", color = C.muted) },
+                    modifier = Modifier.fillMaxWidth().testTag("mint_input"), shape = RoundedCornerShape(12.dp),
+                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                    keyboardActions = KeyboardActions(onDone = { vm.lookUp() }),
+                    trailingIcon = { TextButton(onClick = { clip.getText()?.text?.let { vm.editAdd(it) } }) { Text("Paste") } })
+                vm.addError?.let { Spacer(Modifier.height(10.dp)); Text(it, color = C.red, fontSize = 14.sp, lineHeight = 20.sp) }
+                Spacer(Modifier.height(16.dp))
+                PrimaryButton("Look up", vm.addBusy) { vm.lookUp() }
+            } else {
+                Card {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(f.symbol.trimStart('$'), color = C.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                            if (f.name.isNotBlank()) Text(f.name, color = C.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(Fmt.price(f.price), color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                            Text(Fmt.pct(f.change24, 2) + " 24h", color = C.pnl(f.change24), fontSize = 13.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = { vm.closeAdd() }, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(14.dp)) { Text("Cancel") }
+                    Box(Modifier.weight(1f)) { PrimaryButton("Add ${f.symbol.trimStart('$')}", false) { vm.confirmAdd() } }
+                }
+            }
+        }
+    }
 }
 
 // ---------------- Settings ----------------
@@ -408,14 +493,14 @@ fun LazyListScope.settings(vm: AppViewModel, askNotify: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Big move alerts", color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    Text("Checks your wallet bags about every 15 min.", color = C.muted, fontSize = 13.sp)
+                    Text("Checks your wallet bags and watched tokens about every 15 min.", color = C.muted, fontSize = 13.sp)
                 }
                 Switch(checked = vm.notifyOn, onCheckedChange = { if (it) askNotify() else vm.setNotify(false) },
                     colors = SwitchDefaults.colors(checkedTrackColor = C.orange))
             }
             if (vm.notifyOn) {
                 Spacer(Modifier.height(14.dp))
-                Text("Tell me when a bag moves", color = C.muted, fontSize = 13.sp); Spacer(Modifier.height(8.dp))
+                Text("Tell me when a bag or watched token moves", color = C.muted, fontSize = 13.sp); Spacer(Modifier.height(8.dp))
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     listOf(15, 25, 50).forEachIndexed { i, v ->
                         SegmentedButton(selected = vm.threshold == v, onClick = { vm.chooseThreshold(v) }, shape = SegmentedButtonDefaults.itemShape(i, 3),
@@ -435,7 +520,7 @@ fun LazyListScope.settings(vm: AppViewModel, askNotify: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (vm.linked) OutlinedButton(onClick = { vm.unlink() }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("Unlink") }
                 else OutlinedButton(onClick = { vm.openLink() }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("Link Telegram") }
-                OutlinedButton(onClick = { vm.signOut() }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("Sign out") }
+                OutlinedButton(onClick = { vm.signOut(clearWatch = true) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("Sign out") }
             }
         }
     }
@@ -443,7 +528,7 @@ fun LazyListScope.settings(vm: AppViewModel, askNotify: () -> Unit) {
     item(key = "b") {
         val ctx = LocalContext.current
         Card {
-            Text("Netro Pocket 1.2.0 · by Netrovert", color = C.text, fontSize = 14.sp)
+            Text("Netro Pocket ${versionName(ctx)} · by Netrovert", color = C.text, fontSize = 14.sp)
             Spacer(Modifier.height(4.dp))
             Text("your wallet's trades, live in your pocket. Read-only: Pocket reads your public swaps, never holds keys, never signs transactions and never trades.", color = C.muted, fontSize = 13.sp, lineHeight = 18.sp)
             Spacer(Modifier.height(10.dp))

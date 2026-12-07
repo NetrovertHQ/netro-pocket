@@ -39,6 +39,72 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var threshold by mutableStateOf(store.threshold)
     var themeChoice by mutableStateOf(ThemeChoice.from(store.theme))
 
+    // ---- Your tokens (watchlist) ----
+    var watch by mutableStateOf(store.watchlist)
+    var quotes by mutableStateOf<Map<String, WatchQuote>>(emptyMap())
+    var addOpen by mutableStateOf(false)
+    var addInput by mutableStateOf("")
+    var addFound by mutableStateOf<WatchQuote?>(null)
+    var addBusy by mutableStateOf(false)
+    var addError by mutableStateOf<String?>(null)
+
+    fun openAdd() { addInput = ""; addFound = null; addError = null; addBusy = false; addOpen = true }
+    fun closeAdd() { addOpen = false; addFound = null; addError = null }
+    fun editAdd(v: String) { addInput = v.trim(); addFound = null; addError = null }
+
+    /** Step 1: look the pasted address up (CoinGecko, via our API) and show the symbol and price before anything is saved. */
+    fun lookUp() {
+        if (addBusy) return
+        val m = addInput.trim()
+        when {
+            watch.size >= Watch.MAX -> { addError = "You can watch up to ${Watch.MAX} tokens. Remove one to add another."; return }
+            !Watch.looksLikeMint(m) -> { addError = "That doesn't look like a Solana token address."; return }
+            watch.any { it.mint == m } -> { addError = "That's already on your list."; return }
+        }
+        addBusy = true; addError = null; addFound = null
+        viewModelScope.launch {
+            try {
+                val r = Api.get("/tokens?mints=$m", store.session)
+                if (!addOpen || addInput.trim() != m) return@launch
+                when {
+                    r.code == 401 -> { closeAdd(); signOut(); error = r.message }
+                    !r.ok -> addError = r.message
+                    else -> {
+                        val q = parseTokens(r.body).quotes.firstOrNull { it.mint == m }
+                        if (q == null) addError = "CoinGecko doesn't have a price for this token yet, so it can't be added."
+                        else addFound = q
+                    }
+                }
+            } finally { addBusy = false }
+        }
+    }
+
+    /** Step 2: the user confirmed. Saved on this phone only. */
+    fun confirmAdd() {
+        val q = addFound ?: return
+        if (watch.size >= Watch.MAX || watch.any { it.mint == q.mint }) { closeAdd(); return }
+        watch = watch + Watched(q.mint, q.symbol); store.watchlist = watch
+        quotes = quotes + (q.mint to q)
+        closeAdd()
+        if (notifyOn) MoveWorker.runOnce(getApplication())   // sets the starting price for the new token right away
+    }
+
+    fun removeToken(mint: String) {
+        watch = watch.filter { it.mint != mint }; store.watchlist = watch
+        quotes = quotes - mint
+        store.watchNotified = store.watchNotified.also { it.remove(mint) }
+    }
+
+    private suspend fun loadQuotes() {
+        val list = watch
+        if (list.isEmpty()) return
+        val r = Api.get("/tokens?mints=" + list.joinToString(",") { it.mint }, store.session)
+        if (r.code == 401) { signOut(); error = r.message; return }
+        if (!r.ok) return   // keep the last prices on screen
+        val res = parseTokens(r.body)
+        quotes = res.quotes.associateBy { it.mint }
+    }
+
     fun setTheme(c: ThemeChoice) { themeChoice = c; store.theme = c.id }
 
     var writeOff by mutableStateOf<WriteOff?>(null)
@@ -115,7 +181,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val r = Api.post("/auth", JSONObject().put("wallet", out.wallet).put("message", msg).put("signature", out.signatureB64))
                     if (!r.ok) { error = r.message; prefetchChallenge(); return@launch }
                     store.saveSession(r.body.getString("session"), r.body.optLong("expires_at"), r.body.optLong("refresh_after")); store.wallet = out.wallet
-                    store.linked = r.body.optBoolean("linked"); linked = store.linked
+                    store.linked = r.body.optBoolean("linked"); linked = store.linked; reloadWatch()
                     screen = Screen.Home; refresh()
                 }
             }
@@ -157,6 +223,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         meJob = viewModelScope.launch {
             refreshing = pull; meError = null
             launch { loadMarket() }
+            launch { loadQuotes() }
             if (linked) {
                 val r = Api.get("/me", store.session)
                 when {
@@ -202,7 +269,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setNotify(on: Boolean) {
         notifyOn = on; store.notifyOn = on
-        if (on) { store.notified = JSONObject(); MoveWorker.schedule(getApplication()) } else MoveWorker.cancel(getApplication())
+        if (on) { store.notified = JSONObject(); store.watchNotified = JSONObject(); MoveWorker.schedule(getApplication()) } else MoveWorker.cancel(getApplication())
     }
 
     fun chooseThreshold(v: Int) { threshold = v; store.threshold = v }
@@ -216,10 +283,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.linked = false; linked = false; store.lastMe = null; me = null; busy = false
     }
 
-    fun signOut() {
+    /** [clearWatch] is true only when the user taps Sign out, which also forgets their watched tokens on this phone. */
+    fun signOut(clearWatch: Boolean = false) {
+        if (clearWatch) { store.clearWatch(); watch = emptyList() }
+        quotes = emptyMap(); addOpen = false
         val old = store.session
         if (old != null) kotlinx.coroutines.GlobalScope.launch { Api.post("/signout", JSONObject(), old) }   // server-side revoke, best effort
         MoveWorker.cancel(getApplication()); store.signOut(); notifyOn = false; store.notifyOn = false
         me = null; wallet = null; linked = false; screen = Screen.Welcome; prefetchChallenge()
     }
+
+    /** Called after a sign-in so the list for that wallet shows up. */
+    private fun reloadWatch() { watch = store.watchlist }
 }

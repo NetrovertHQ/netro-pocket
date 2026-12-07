@@ -63,6 +63,20 @@ class Store(ctx: Context) {
     var threshold: Int
         get() = p.getInt("threshold", 25)
         set(v) = p.edit().putInt("threshold", v).apply()
+    /** Watched tokens ("Your tokens"), kept per wallet on this phone. Public mint addresses only, nothing secret. */
+    private fun watchKey() = "watch_" + (wallet ?: "none")
+    var watchlist: List<Watched>
+        get() = runCatching {
+            val a = org.json.JSONArray(p.getString(watchKey(), "[]")!!)
+            (0 until a.length()).map { a.getJSONObject(it) }.map { Watched(it.getString("m"), it.optString("s", "?")) }
+        }.getOrDefault(emptyList())
+        set(v) = p.edit().putString(watchKey(), org.json.JSONArray().also { a -> v.forEach { a.put(JSONObject().put("m", it.mint).put("s", it.symbol)) } }.toString()).apply()
+    /** Price at the last alert (or first sighting) per watched mint. */
+    var watchNotified: JSONObject
+        get() = runCatching { JSONObject(p.getString("notified_w", "{}")!!) }.getOrDefault(JSONObject())
+        set(v) = p.edit().putString("notified_w", v.toString()).apply()
+    fun clearWatch() { p.edit().remove(watchKey()).remove("notified_w").apply() }
+
     var theme: String
         get() = p.getString("theme", "system") ?: "system"
         set(v) = p.edit().putString("theme", v).apply()
@@ -70,10 +84,10 @@ class Store(ctx: Context) {
         get() = runCatching { JSONObject(p.getString("notified", "{}")!!) }.getOrDefault(JSONObject())
         set(v) = p.edit().putString("notified", v.toString()).apply()
 
-    /** Wipes every secret and cached account value (keeps theme and nudge preferences). */
+    /** Wipes every secret and cached account value (keeps theme, nudge preferences and each wallet's watched tokens). */
     fun signOut() {
         mem.clear()
         p.edit().remove("enc_session").remove("enc_mwa").remove("enc_me").remove("enc_wallet_data").remove("session_exp").remove("refresh_after")
-            .remove("wallet").remove("linked").remove("last_me").remove("last_wallet").remove("notified").apply()
+            .remove("wallet").remove("linked").remove("last_me").remove("last_wallet").remove("notified").remove("notified_w").apply()
     }
 }

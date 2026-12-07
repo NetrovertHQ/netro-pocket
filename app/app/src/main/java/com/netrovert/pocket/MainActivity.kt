@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
                         when (s) {
                             Screen.Welcome -> WelcomeScreen(vm) { vm.connect(sender) }
                             Screen.Link -> LinkScreen(vm)
-                            Screen.Home -> { HomeScreen(vm, askNotify); WriteOffSheet(vm) }
+                            Screen.Home -> { HomeScreen(vm, askNotify); WriteOffSheet(vm); AddTokenSheet(vm) }
                         }
                     }
                 }
