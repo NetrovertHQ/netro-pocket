@@ -17,9 +17,13 @@ data class WriteOff(val pos: Position, val phase: WPhase, val livePrice: Double?
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val store = Store(app)
-    private val wallet = Wallet(store)
+    private val mwa = Wallet(store)
 
-    var screen by mutableStateOf(when { store.session == null -> Screen.Welcome; !store.linked -> Screen.Link; else -> Screen.Home })
+    var screen by mutableStateOf(if (store.session == null) Screen.Welcome else Screen.Home)
+    var wallet by mutableStateOf(store.lastWallet?.let { runCatching { parseWallet(JSONObject(it)) }.getOrNull() })
+    var walletError by mutableStateOf<String?>(null)
+    var linked by mutableStateOf(store.linked)
+    private var walletJob: Job? = null
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var linkCode by mutableStateOf("")
@@ -90,14 +94,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 challenge = r.body; challengeAt = System.currentTimeMillis()
             }
             val msg = challenge!!.getString("message"); challenge = null
-            when (val out = wallet.connectAndSign(sender, msg)) {
+            when (val out = mwa.connectAndSign(sender, msg)) {
                 is Wallet.Out.Failed -> { error = out.message; prefetchChallenge() }
                 is Wallet.Out.Signed -> {
                     val r = Api.post("/auth", JSONObject().put("wallet", out.wallet).put("message", msg).put("signature", out.signatureB64))
                     if (!r.ok) { error = r.message; prefetchChallenge(); return@launch }
                     store.session = r.body.getString("session"); store.wallet = out.wallet
-                    store.linked = r.body.optBoolean("linked")
-                    if (store.linked) { screen = Screen.Home; refresh() } else screen = Screen.Link
+                    store.linked = r.body.optBoolean("linked"); linked = store.linked
+                    screen = Screen.Home; refresh()
                 }
             }
         } finally { busy = false }
@@ -118,7 +122,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val r = Api.post("/link", JSONObject().put("code", code), store.session)
             when {
-                r.ok -> { store.linked = true; linkCode = ""; screen = Screen.Home; refresh() }
+                r.ok -> { store.linked = true; linked = true; linkCode = ""; screen = Screen.Home; refresh() }
                 r.code == 401 -> { signOut(); error = r.message }
                 else -> error = r.message
             }
@@ -126,20 +130,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh(pull: Boolean = false) {
+        loadWallet(force = pull)
         if (meJob?.isActive == true) return
         meJob = viewModelScope.launch {
             refreshing = pull; meError = null
             launch { loadMarket() }
-            val r = Api.get("/me", store.session)
-            when {
-                r.ok -> { me = parseMe(r.body); store.lastMe = r.body.toString() }
-                r.code == 401 -> { signOut(); error = r.message }
-                r.code == 409 -> { store.linked = false; screen = Screen.Link }
-                else -> meError = r.message
+            if (linked) {
+                val r = Api.get("/me", store.session)
+                when {
+                    r.ok -> { me = parseMe(r.body); store.lastMe = r.body.toString() }
+                    r.code == 401 -> { signOut(); error = r.message }
+                    r.code == 409 -> { store.linked = false; linked = false; me = null }
+                    else -> meError = r.message
+                }
             }
-            refreshing = false
+            kotlinx.coroutines.delay(400); refreshing = false
         }
     }
+
+    /** Real on-chain wallet data. The server reads swaps via its own RPC and keeps syncing in the background; we poll while it runs. */
+    fun loadWallet(force: Boolean = false) {
+        if (walletJob?.isActive == true) return
+        walletJob = viewModelScope.launch {
+            walletError = null
+            var first = true; var tries = 0
+            while (true) {
+                val r = Api.get("/wallet" + if (force && first) "?refresh=1" else "", store.session)
+                first = false
+                if (r.code == 401) { signOut(); error = r.message; return@launch }
+                if (!r.ok) { walletError = r.message; return@launch }
+                val w = parseWallet(r.body); wallet = w; store.lastWallet = r.body.toString()
+                if (w.linked != linked) { linked = w.linked; store.linked = w.linked }
+                if (w.firstSync && !w.syncing && (w.syncError != null || ++tries > 4)) {
+                    wallet = null; walletError = "We couldn't read your wallet right now. Pull down to try again."; return@launch
+                }
+                if (!w.syncing && !w.firstSync) return@launch
+                kotlinx.coroutines.delay(1500)
+            }
+        }
+    }
+
+    fun openLink() { error = null; screen = Screen.Link }
+    fun closeLink() { error = null; screen = Screen.Home }
 
     private suspend fun loadMarket() {
         val r = Api.get("/market")
@@ -156,11 +188,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun unlink() = viewModelScope.launch {
         busy = true
         Api.post("/unlink", JSONObject(), store.session)
-        store.linked = false; store.lastMe = null; me = null; busy = false; screen = Screen.Link
+        store.linked = false; linked = false; store.lastMe = null; me = null; busy = false
     }
 
     fun signOut() {
         MoveWorker.cancel(getApplication()); store.signOut(); notifyOn = false; store.notifyOn = false
-        me = null; screen = Screen.Welcome; prefetchChallenge()
+        me = null; wallet = null; linked = false; screen = Screen.Welcome; prefetchChallenge()
     }
 }

@@ -64,3 +64,30 @@ object Fmt {
         else -> money(x)
     }
 }
+
+data class WTiles(val realized: Double, val unrealized: Double, val total: Double, val winRate: Int?, val wins: Int, val closed: Int,
+                  val swaps: Int, val volume: Double, val openValue: Double)
+data class WBag(val mint: String, val symbol: String, val qty: Double, val cost: Double, val price: Double?, val value: Double?, val pnl: Double?, val pct: Double?)
+data class WTrade(val symbol: String, val pl: Double, val pct: Double)
+data class WSwap(val symbol: String, val side: String, val usd: Double, val ts: Long)
+data class WalletData(val wallet: String, val hasActivity: Boolean, val firstSync: Boolean, val scanned: Int, val windowDays: Int, val maxTxs: Int,
+                      val tiles: WTiles?, val series: List<Pair<String, Double>>, val open: List<WBag>, val best: WTrade?, val worst: WTrade?,
+                      val recent: List<WSwap>, val syncing: Boolean, val syncDone: Int, val syncTotal: Int, val syncError: String?,
+                      val linked: Boolean, val generated: Long)
+
+fun parseWallet(j: JSONObject): WalletData {
+    val t = j.optJSONObject("tiles")
+    val sy = j.optJSONObject("sync") ?: JSONObject()
+    fun tr(o: JSONObject?) = o?.let { WTrade(it.optString("symbol", "?"), it.optDouble("pl", 0.0), it.optDouble("pct", 0.0)) }
+    fun dn(o: JSONObject, k: String) = if (o.isNull(k) || !o.has(k)) null else o.optDouble(k).takeIf { !it.isNaN() }
+    return WalletData(j.optString("wallet"), j.optBoolean("has_activity"), j.optBoolean("first_sync"), j.optInt("scanned"), j.optInt("window_days", 30), j.optInt("max_txs", 300),
+        t?.let { WTiles(it.optDouble("realized", 0.0), it.optDouble("unrealized", 0.0), it.optDouble("total", 0.0), if (it.isNull("win_rate")) null else it.optInt("win_rate"),
+            it.optInt("wins"), it.optInt("closed"), it.optInt("swaps"), it.optDouble("volume", 0.0), it.optDouble("open_value", 0.0)) },
+        j.optJSONArray("series").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it).let { o -> o.optString("day") to o.optDouble("cum", 0.0) } } },
+        j.optJSONArray("open").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it).let { o ->
+            WBag(o.optString("mint"), o.optString("symbol", "?"), o.optDouble("qty", 0.0), o.optDouble("cost", 0.0), dn(o, "price"), dn(o, "value"), dn(o, "pnl"), dn(o, "pct")) } } },
+        tr(j.optJSONObject("best")), tr(j.optJSONObject("worst")),
+        j.optJSONArray("recent").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it).let { o -> WSwap(o.optString("symbol"), o.optString("side"), o.optDouble("usd", 0.0), o.optLong("ts")) } } },
+        sy.optBoolean("running"), sy.optInt("done"), sy.optInt("total"), sy.optString("error").ifBlank { null }.takeIf { it != "null" },
+        j.optBoolean("linked"), j.optLong("generated"))
+}

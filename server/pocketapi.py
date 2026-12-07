@@ -12,7 +12,7 @@ BOT_DIR = os.environ.get("POCKET_BOT_DIR", "/home/netro/workspace/copytrade/tg_b
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("POCKET_DATA", os.path.join(HERE, "data"))
 sys.path.insert(0, HERE); sys.path.append(BOT_DIR)
-import dashboard, pocketlink, pocketq  # dashboard.py is the bot's read-only stats builder
+import dashboard, pocketlink, pocketq, walletpnl  # dashboard.py is the bot's read-only stats builder
 from nacl.signing import VerifyKey
 
 CG = "https://pro-api.coingecko.com/api/v3"
@@ -280,6 +280,17 @@ class H(BaseHTTPRequestHandler):
         try:
             if path == "/pocket/api/challenge": return self._json(200, challenge())
             if path == "/pocket/api/market": return self._json(200, market())
+            if path == "/pocket/api/wallet":
+                w = self._wallet()
+                if not w: return self._json(401, {"error": "signed_out", "message": "Please sign in again."})
+                q = parse_qs(urlparse(self.path).query)
+                c = walletpnl._load_cache(w)
+                stale = time.time() - c.get("scanned_ts", 0) > 300
+                st = walletpnl.start_sync(w, force=q.get("refresh") == ["1"]) if (stale or q.get("refresh") == ["1"]) else (walletpnl._SYNC.get(w) or {})
+                out = dict(walletpnl.build(w, cg)) if c.get("scanned_ts") else {"wallet": w, "has_activity": False, "scanned": 0, "first_sync": True}
+                out["sync"] = {"running": bool(st.get("running")), "done": st.get("done", 0), "total": st.get("total", 0), "error": st.get("error")}
+                out["linked"] = bool(chat_for(w))
+                return self._json(200, out)
             if path == "/pocket/api/me":
                 w = self._wallet()
                 if not w: return self._json(401, {"error": "signed_out", "message": "Please sign in again."})

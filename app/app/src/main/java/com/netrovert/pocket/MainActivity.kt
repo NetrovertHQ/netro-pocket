@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                     when (vm.screen) {
                         Screen.Link -> vm.offerClipboard(readClip())
-                        Screen.Home -> if (vm.me == null || System.currentTimeMillis() / 1000 - (vm.me?.generated ?: 0) > 60) vm.refresh()
+                        Screen.Home -> if (System.currentTimeMillis() / 1000 - (vm.wallet?.generated ?: 0) > 60) vm.refresh()
                         else -> {}
                     }
                 }

@@ -22,6 +22,9 @@ class Store(ctx: Context) {
     var lastMe: String?
         get() = p.getString("last_me", null)
         set(v) = p.edit().putString("last_me", v).apply()
+    var lastWallet: String?
+        get() = p.getString("last_wallet", null)
+        set(v) = p.edit().putString("last_wallet", v).apply()
     var lastMarket: String?
         get() = p.getString("last_market", null)
         set(v) = p.edit().putString("last_market", v).apply()
@@ -36,6 +39,6 @@ class Store(ctx: Context) {
         set(v) = p.edit().putString("notified", v.toString()).apply()
 
     fun signOut() {
-        p.edit().remove("session").remove("wallet").remove("linked").remove("mwa_token").remove("last_me").remove("notified").apply()
+        p.edit().remove("session").remove("wallet").remove("linked").remove("mwa_token").remove("last_me").remove("last_wallet").remove("notified").apply()
     }
 }

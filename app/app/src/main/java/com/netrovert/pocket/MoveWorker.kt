@@ -20,22 +20,27 @@ class MoveWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     override suspend fun doWork(): Result {
         val store = Store(applicationContext)
         if (!store.notifyOn || store.session == null) return Result.success()
-        val r = Api.get("/me", store.session)
-        if (!r.ok) return if (r.code == 0) Result.retry() else Result.success()
-        store.lastMe = r.body.toString()
-        val me = parseMe(r.body)
+        data class Bag(val key: String, val symbol: String, val pct: Double, val value: Double, val practice: Boolean)
+        val bags = mutableListOf<Bag>()
+        val rw = Api.get("/wallet", store.session)
+        if (rw.code == 0) return Result.retry()
+        if (rw.ok) { store.lastWallet = rw.body.toString(); parseWallet(rw.body).open.forEach { b -> if (b.pct != null) bags += Bag("w:" + b.mint, b.symbol, b.pct, b.value ?: 0.0, false) } }
+        if (store.linked) {
+            val r = Api.get("/me", store.session)
+            if (r.ok) { store.lastMe = r.body.toString(); parseMe(r.body).positions.forEach { p -> if (p.pct != null) bags += Bag("p:" + p.token, p.symbol, p.pct, p.value ?: 0.0, true) } }
+        }
         val seen = store.notified; val next = JSONObject(); val th = store.threshold
         var id = 100
-        for (p in me.positions) {
-            val pct = p.pct ?: continue
-            val base = if (seen.has(p.token)) seen.getDouble(p.token) else null
-            if (base == null) { next.put(p.token, pct); continue }
+        for (p in bags) {
+            val pct = p.pct
+            val base = if (seen.has(p.key)) seen.getDouble(p.key) else null
+            if (base == null) { next.put(p.key, pct); continue }
             val moved = pct - base
             if (kotlin.math.abs(moved) >= th) {
                 notify(applicationContext, id++, "${p.symbol} ${if (moved > 0) "up" else "down"} ${"%.0f".format(kotlin.math.abs(moved))} pts",
-                    "Your practice bag is now ${Fmt.pct(pct, 0)} (${Fmt.money(p.value ?: 0.0)}). Live price by CoinGecko.")
-                next.put(p.token, pct)
-            } else next.put(p.token, base)
+                    "Your ${if (p.practice) "practice " else ""}bag is now ${Fmt.pct(pct, 0)} (${Fmt.money(p.value)}). Live price by CoinGecko.")
+                next.put(p.key, pct)
+            } else next.put(p.key, base)
         }
         store.notified = next
         return Result.success()

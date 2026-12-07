@@ -75,10 +75,12 @@ fun WelcomeScreen(vm: AppViewModel, onConnect: () -> Unit) {
         Spacer(Modifier.height(22.dp))
         Text("Netro Pocket", color = C.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Text("Your Netro Signal practice record,\nin your pocket.", color = C.muted, fontSize = 16.sp, textAlign = TextAlign.Center, lineHeight = 22.sp)
+        Text("your wallet's trades, live in your pocket", color = C.text, fontSize = 17.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(8.dp))
+        Text("connect your Solana wallet and see your real PnL, bags and best trades, priced live by CoinGecko.", color = C.muted, fontSize = 15.sp, textAlign = TextAlign.Center, lineHeight = 21.sp)
         Spacer(Modifier.height(30.dp))
         Card {
-            listOf("Win rate, PnL and your best alert types", "Open bags priced live by CoinGecko", "A nudge when a bag makes a big move").forEach {
+            listOf("real PnL and win rate from your swaps", "open bags priced live by CoinGecko", "a nudge when a bag makes a big move").forEach {
                 Row(Modifier.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(C.orange)); Spacer(Modifier.width(12.dp))
                     Text(it, color = C.text, fontSize = 15.sp)
@@ -88,7 +90,7 @@ fun WelcomeScreen(vm: AppViewModel, onConnect: () -> Unit) {
         Spacer(Modifier.weight(1f))
         PrimaryButton("Connect wallet", vm.busy, onConnect)
         Spacer(Modifier.height(10.dp))
-        Text("One tap in your wallet to sign in. Free, moves no funds.", color = C.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+        Text("read-only. one signature to sign in, free, moves no funds.", color = C.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
         ErrorLine(vm.error)
         Spacer(Modifier.height(8.dp))
     }
@@ -99,12 +101,12 @@ fun WelcomeScreen(vm: AppViewModel, onConnect: () -> Unit) {
 fun LinkScreen(vm: AppViewModel) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        TopBar()
+        TopBar { TextButton(onClick = { vm.closeLink() }) { Text("Back") } }
         Column(Modifier.padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(12.dp))
-            Text("Link your Telegram", color = C.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Link Netro Signal", color = C.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
-            Text("So Pocket can show your Netro Signal practice record. One time only.", color = C.muted, fontSize = 15.sp, lineHeight = 21.sp)
+            Text("Optional. Adds your Netro Signal practice trades (fake money) as a second tab. One time only.", color = C.muted, fontSize = 15.sp, lineHeight = 21.sp)
             Spacer(Modifier.height(22.dp))
             Card {
                 Step("1", "Get your code", "Opens @netrosignal_bot. Tap Start and it sends you a code.")
@@ -125,10 +127,7 @@ fun LinkScreen(vm: AppViewModel) {
             PrimaryButton("Link", vm.busy) { vm.link() }
             ErrorLine(vm.error)
             Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Text("Wallet ${shortAddr(vm.store.wallet)}", color = C.muted, fontSize = 13.sp)
-                TextButton(onClick = { vm.signOut() }) { Text("Sign out", fontSize = 13.sp) }
-            }
+
         }
     }
 }
@@ -153,10 +152,10 @@ private fun Step(n: String, title: String, body: String) {
 fun HomeScreen(vm: AppViewModel, askNotify: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val states = List(4) { rememberLazyListState() }
-    Scaffold(containerColor = C.bg, topBar = { Box(Modifier.statusBarsPadding()) { TopBar { Pill("PRACTICE", C.orange) } } },
+    Scaffold(containerColor = C.bg, topBar = { Box(Modifier.statusBarsPadding()) { TopBar { Pill(if (tab == 1) "PRACTICE" else shortAddr(vm.store.wallet), if (tab == 1) C.orange else C.muted) } } },
         bottomBar = {
             NavigationBar(containerColor = C.card, tonalElevation = 0.dp) {
-                listOf("Overview" to Icons.Filled.Home, "Bags" to Icons.AutoMirrored.Filled.List, "Market" to Icons.Filled.Star, "Settings" to Icons.Filled.Settings)
+                listOf("Wallet" to Icons.Filled.Home, "Practice" to Icons.AutoMirrored.Filled.List, "Market" to Icons.Filled.Star, "Settings" to Icons.Filled.Settings)
                     .forEachIndexed { i, (label, icon) ->
                         NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(icon, label) }, label = { Text(label, fontSize = 12.sp) },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = C.orange, selectedTextColor = C.orange, indicatorColor = C.orange.copy(alpha = 0.14f),
@@ -169,8 +168,8 @@ fun HomeScreen(vm: AppViewModel, askNotify: () -> Unit) {
                 LazyColumn(state = states[t], modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 28.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when (t) {
-                        0 -> overview(vm)
-                        1 -> bags(vm)
+                        0 -> walletTab(vm)
+                        1 -> if (vm.linked) { overview(vm); bags(vm) } else linkCard(vm)
                         2 -> market(vm)
                         else -> settings(vm, askNotify)
                     }
@@ -301,11 +300,9 @@ fun Attribution(text: String) {
 }
 
 // ---------------- Bags ----------------
-fun LazyListScope.bags(vm: AppViewModel) = loadingOr(vm, skeleton = {
-    item { Skel(h = 64.dp, radius = 18.dp) }
-    items(7) { Skel(h = 72.dp, radius = 16.dp) }
-}) { me ->
-    if (!me.hasAccount) { noAccount(me); return@loadingOr }
+fun LazyListScope.bags(vm: AppViewModel) = loadingOr(vm, skeleton = {}) { me ->
+    if (!me.hasAccount) return@loadingOr
+    item(key = "bagsT") { SectionTitle("Practice bags") }
     item(key = "sum") {
         Card {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -317,7 +314,7 @@ fun LazyListScope.bags(vm: AppViewModel) = loadingOr(vm, skeleton = {
     if (me.positions.isEmpty()) item(key = "none") { Notice("No open bags", "Your open practice positions show up here, priced live by CoinGecko.") }
     items(me.positions, key = { "p" + it.token }) { p -> PositionRow(p) { vm.startWriteOff(p) } }
     if (me.unpriced > 0) item(key = "unp") { Text("${me.unpriced} bags have no CoinGecko price right now (often dead or very new tokens).", color = C.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp)) }
-    item(key = "attr") { Attribution("Live onchain prices by CoinGecko") }
+    item(key = "attr2") { Attribution("Live onchain prices by CoinGecko") }
 }
 
 @Composable
@@ -385,7 +382,7 @@ fun LazyListScope.settings(vm: AppViewModel, askNotify: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Big move alerts", color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    Text("Checks your open bags about every 15 min.", color = C.muted, fontSize = 13.sp)
+                    Text("Checks your wallet bags about every 15 min.", color = C.muted, fontSize = 13.sp)
                 }
                 Switch(checked = vm.notifyOn, onCheckedChange = { if (it) askNotify() else vm.setNotify(false) },
                     colors = SwitchDefaults.colors(checkedTrackColor = C.orange))
@@ -407,10 +404,11 @@ fun LazyListScope.settings(vm: AppViewModel, askNotify: () -> Unit) {
         Card {
             Row { Text("Wallet", color = C.muted, fontSize = 14.sp, modifier = Modifier.weight(1f)); Text(shortAddr(vm.store.wallet), color = C.text, fontFamily = FontFamily.Monospace, fontSize = 14.sp) }
             Spacer(Modifier.height(10.dp))
-            Row { Text("Telegram", color = C.muted, fontSize = 14.sp, modifier = Modifier.weight(1f)); Text(if (vm.store.linked) "Linked" else "Not linked", color = C.text, fontSize = 14.sp) }
+            Row { Text("Netro Signal practice", color = C.muted, fontSize = 14.sp, modifier = Modifier.weight(1f)); Text(if (vm.linked) "Linked" else "Not linked", color = C.text, fontSize = 14.sp) }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = { vm.unlink() }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("Unlink Telegram") }
+                if (vm.linked) OutlinedButton(onClick = { vm.unlink() }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("Unlink") }
+                else OutlinedButton(onClick = { vm.openLink() }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("Link Telegram") }
                 OutlinedButton(onClick = { vm.signOut() }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("Sign out") }
             }
         }
@@ -419,9 +417,9 @@ fun LazyListScope.settings(vm: AppViewModel, askNotify: () -> Unit) {
     item(key = "b") {
         val ctx = LocalContext.current
         Card {
-            Text("Netro Pocket 1.0.1 · by Netrovert", color = C.text, fontSize = 14.sp)
+            Text("Netro Pocket 1.1.0 · by Netrovert", color = C.text, fontSize = 14.sp)
             Spacer(Modifier.height(4.dp))
-            Text("A companion to the Netro Signal bot. Shows practice trades only (fake money). Pocket never holds keys and never trades.", color = C.muted, fontSize = 13.sp, lineHeight = 18.sp)
+            Text("your wallet's trades, live in your pocket. Read-only: Pocket reads your public swaps, never holds keys, never signs transactions and never trades.", color = C.muted, fontSize = 13.sp, lineHeight = 18.sp)
             Spacer(Modifier.height(10.dp))
             TextButton(onClick = { open(ctx, "https://t.me/netrosignal_bot") }, contentPadding = PaddingValues(0.dp)) { Text("Open Netro Signal") }
         }
@@ -475,6 +473,131 @@ fun WriteOffSheet(vm: AppViewModel) {
                     OutlinedButton(onClick = { vm.dismissWriteOff() }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) { Text("Close") }
                 }
             }
+        }
+    }
+}
+
+
+// ---------------- Wallet (main tab: real on-chain trading) ----------------
+fun LazyListScope.linkCard(vm: AppViewModel) {
+    item(key = "lk") { Notice("Practice trades from Netro Signal", "Optional. Link your Telegram to see your Netro Signal practice record here: win rate, best alert types and practice bags.", "Link Telegram") { vm.openLink() } }
+}
+
+fun LazyListScope.walletTab(vm: AppViewModel) {
+    val w = vm.wallet
+    when {
+        w == null && vm.walletError != null -> item(key = "we") { Notice("Couldn't read your wallet", vm.walletError!!, "Try again") { vm.loadWallet(true) } }
+        w == null || (w.firstSync || (w.syncing && !w.hasActivity && w.scanned == 0)) -> {
+            item(key = "sync") { SyncCard(w) }
+            item { Skel(h = 136.dp, radius = 18.dp) }
+            item { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Skel(h = 92.dp, modifier = Modifier.weight(1f), radius = 18.dp); Skel(h = 92.dp, modifier = Modifier.weight(1f), radius = 18.dp) } }
+            item { Skel(h = 180.dp, radius = 18.dp) }
+        }
+        !w.hasActivity || w.tiles == null -> {
+            if (w.syncing) item(key = "sync") { SyncCard(w) }
+            item(key = "empty") { Notice("No trades yet", "We read your last ${w.windowDays} days and found no token swaps from this wallet. Make a swap with any Solana wallet or DEX and it shows up here.") }
+        }
+        else -> walletData(w)
+    }
+    item(key = "wattr") { Attribution("Prices by CoinGecko") }
+}
+
+@Composable
+fun SyncCard(w: WalletData?) {
+    Card {
+        Text("Reading your recent swaps", color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Spacer(Modifier.height(4.dp))
+        val t = w?.syncTotal ?: 0; val d = w?.syncDone ?: 0
+        Text(if (t > 0) "$d of $t transactions" else "Looking up your wallet…", color = C.muted, fontSize = 13.sp)
+        Spacer(Modifier.height(10.dp))
+        if (t > 0) LinearProgressIndicator(progress = { (d.toFloat() / t).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)), color = C.orange, trackColor = C.card2)
+        else LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)), color = C.orange, trackColor = C.card2)
+    }
+}
+
+private fun LazyListScope.walletData(w: WalletData) {
+    val t = w.tiles!!
+    if (w.syncing) item(key = "sync") { SyncCard(w) }
+    item(key = "whero") {
+        Card {
+            Text("Total PnL · last ${w.windowDays} days", color = C.muted, fontSize = 14.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(Fmt.money(t.total, true), color = C.pnl(t.total), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            Text("${t.swaps} swaps · ${Fmt.big(t.volume)} volume", color = C.muted, fontSize = 13.sp)
+            Spacer(Modifier.height(12.dp))
+            Row {
+                Column(Modifier.weight(1f)) { Text("Realized", color = C.muted, fontSize = 12.sp); Text(Fmt.money(t.realized, true), color = C.pnl(t.realized), fontWeight = FontWeight.SemiBold) }
+                Column(Modifier.weight(1f)) { Text("Unrealized", color = C.muted, fontSize = 12.sp); Text(Fmt.money(t.unrealized, true), color = C.pnl(t.unrealized), fontWeight = FontWeight.SemiBold) }
+                Column(Modifier.weight(1f)) { Text("Updated", color = C.muted, fontSize = 12.sp); Text(ago(w.generated), color = C.text, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+    item(key = "wt1") { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Tile("Win rate", t.winRate?.let { "$it%" } ?: "–", "${t.wins} of ${t.closed} closed", Modifier.weight(1f))
+        Tile("Open bags", "${w.open.size}", Fmt.money(t.openValue), Modifier.weight(1f))
+    } }
+    item(key = "wchart") { ChartCard(w.series) }
+    if (w.best != null || w.worst != null) {
+        item(key = "wbwT") { SectionTitle("Best and worst trade") }
+        item(key = "wbw") { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            w.best?.let { Tile("Best · ${it.symbol}", Fmt.pct(it.pct, 0), Fmt.money(it.pl, true), Modifier.weight(1f), C.green) } ?: Spacer(Modifier.weight(1f))
+            w.worst?.let { Tile("Worst · ${it.symbol}", Fmt.pct(it.pct, 0), Fmt.money(it.pl, true), Modifier.weight(1f), C.red) } ?: Spacer(Modifier.weight(1f))
+        } }
+    }
+    item(key = "wbagsT") { SectionTitle("Open bags") }
+    if (w.open.isEmpty()) item(key = "wnob") { Notice("No open bags", "Tokens you bought in this window and still hold show up here, priced live by CoinGecko.") }
+    items(w.open, key = { "w" + it.mint }) { b -> WalletBagRow(b) }
+    if (w.recent.isNotEmpty()) {
+        item(key = "wrT") { SectionTitle("Recent swaps") }
+        items(w.recent, key = { "r" + it.ts + it.symbol + it.side + it.usd }) { s ->
+            Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(C.card).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pill(s.side.uppercase(), if (s.side == "buy") C.green else C.red); Spacer(Modifier.width(10.dp))
+                Text(s.symbol, color = C.text, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(Fmt.money(s.usd), color = C.text, fontSize = 14.sp); Spacer(Modifier.width(10.dp))
+                Text(ago(s.ts), color = C.muted, fontSize = 12.sp)
+            }
+        }
+    }
+    item(key = "wnote") { Text("Based on your last ${w.maxTxs} transactions or ${w.windowDays} days. Swaps against SOL, USDC or USDT.", color = C.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp)) }
+}
+
+@Composable
+fun ChartCard(series: List<Pair<String, Double>>) {
+    var days by rememberSaveable { mutableIntStateOf(7) }
+    val s = series.takeLast(days)
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Realized PnL", color = C.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            SingleChoiceSegmentedButtonRow {
+                listOf(7, 30).forEachIndexed { i, d ->
+                    SegmentedButton(selected = days == d, onClick = { days = d }, shape = SegmentedButtonDefaults.itemShape(i, 2), modifier = Modifier.height(34.dp),
+                        colors = SegmentedButtonDefaults.colors(activeContainerColor = C.orange.copy(alpha = 0.18f), activeContentColor = C.orange), icon = {}) { Text("${d}d", fontSize = 12.sp) }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (s.size >= 2) Spark(s.map { it.second }, Modifier.fillMaxWidth().height(110.dp)) else Box(Modifier.fillMaxWidth().height(110.dp))
+        Spacer(Modifier.height(6.dp))
+        Row { listOf(s.firstOrNull(), s.getOrNull(s.size / 2), s.lastOrNull()).forEachIndexed { i, p ->
+            Text(p?.first ?: "", color = C.muted, fontSize = 11.sp, modifier = Modifier.weight(1f), textAlign = when (i) { 0 -> TextAlign.Start; 1 -> TextAlign.Center; else -> TextAlign.End })
+        } }
+    }
+}
+
+@Composable
+fun WalletBagRow(b: WBag) {
+    Row(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(16.dp)).background(C.card).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(50)).background(C.card2), contentAlignment = Alignment.Center) {
+            Text(b.symbol.take(2).uppercase(), color = C.orange, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(b.symbol, color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (b.price != null) "cost ${Fmt.money(b.cost)} · now ${Fmt.price(b.price)}" else "cost ${Fmt.money(b.cost)} · no CoinGecko price yet", color = C.muted, fontSize = 12.sp, maxLines = 1)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(Fmt.money(b.value ?: b.cost), color = if (b.value != null) C.text else C.muted, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text(if (b.pct != null) Fmt.pct(b.pct) else "–", color = C.pnl(b.pct), fontSize = 13.sp)
         }
     }
 }
