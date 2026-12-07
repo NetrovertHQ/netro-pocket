@@ -51,7 +51,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         seekerConnect.authorization
             .onEach { authorization -> walletAddress = authorization?.accounts?.firstOrNull()?.address }
             .launchIn(viewModelScope)
-        viewModelScope.launch { seekerConnect.restore() }
+        viewModelScope.launch { runCatching { seekerConnect.restore() } }   // a bad stored wallet authorization must never crash the launch
     }
 
     var screen by mutableStateOf(if (store.session == null) Screen.Welcome else Screen.Home)

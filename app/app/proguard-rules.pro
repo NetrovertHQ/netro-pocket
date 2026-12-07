@@ -27,3 +27,8 @@
 -dontwarn okhttp3.internal.platform.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+# 1.3.1: AGP 9 turns on strict R8 keep rules, so "-keep class X" no longer keeps X's no-arg constructor. 1.3.0 shipped without
+# WorkDatabase_Impl.<init>, so WorkManager's startup (Room builds the class by reflection) crashed the app on launch.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class com.netrovert.pocket.MoveWorker { *; }
