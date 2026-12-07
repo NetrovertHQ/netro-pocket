@@ -4,17 +4,27 @@ plugins {
 }
 
 android {
-    namespace = "com.netro_pocket_tpl"
+    namespace = "com.netrovert.pocket"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.netro_pocket_tpl"
+        applicationId = "com.netrovert.pocket"
         minSdk = 26
-        targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 35   // same as the 1.2.x builds on the dApp Store; compileSdk stays on the template's 37
+        versionCode = 7
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        create("release") {
+            // Same upload key as every earlier Netro Pocket release. The keystore and its password stay out of git.
+            storeFile = file(System.getenv("POCKET_KEYSTORE") ?: "../../keys/netro-pocket.jks")
+            storePassword = System.getenv("POCKET_KS_PASS") ?: ""
+            keyAlias = "netropocket"
+            keyPassword = System.getenv("POCKET_KS_PASS") ?: ""
+        }
     }
 
     buildTypes {
@@ -25,6 +35,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {
@@ -33,6 +44,9 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    androidResources {
+        localeFilters += "en"
     }
 }
 
@@ -50,6 +64,17 @@ dependencies {
     implementation(libs.multimult)
     implementation(libs.seeker.connect)
     implementation(libs.seeker.connect.compose)
+    // Netro Pocket
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material.icons.core)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.okhttp)   // typed errors, our own DNS (never blocks on a bad resolver), real certificate checks
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
+    testImplementation(libs.org.json)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

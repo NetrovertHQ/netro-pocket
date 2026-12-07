@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "netro-pocket-tpl"
+rootProject.name = "NetroPocket"
 include(":app")

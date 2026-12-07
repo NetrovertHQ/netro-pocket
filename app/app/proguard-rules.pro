@@ -19,3 +19,11 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Netro Pocket
+-keep class com.solana.mobilewalletadapter.** { *; }
+-dontwarn com.solana.**
+-dontwarn org.bouncycastle.**
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**

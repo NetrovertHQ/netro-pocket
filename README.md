@@ -6,8 +6,11 @@ connect your Solana wallet and see your real PnL, bags and best trades, priced l
 
 Netro Pocket is a native Android app (Kotlin and Jetpack Compose) from the team behind [Netro Signal](https://t.me/netrosignal_bot). Built in December 2026 for the **Superteam x CoinGecko Long Tail hackathon (Seeker track)**.
 
+- **Built from Solana Mobile's kotlin-compose-minimal template (`npx solana-mobile create`).** The Android project in `app/` starts from the unmodified template commit `6a270d2` ("chore: initial commit", made by `npx solana-mobile@0.6.0 create netro-pocket-tpl --template kotlin-compose-minimal` on Dec 7, 2026), merged into this repo in commit `3dbe7e6`. The CLI output is in [`docs/template-create-output.txt`](docs/template-create-output.txt). The wallet connection is the template's Seeker Connect setup.
+- **Built for Long Tail, after the Dec 1, 2026 start:** every commit in this repo is dated Dec 7, 2026 (`git log --reverse`).
+
 ## What it does
-- **Sign in with your Solana wallet** through Mobile Wallet Adapter (Seeker's wallet, Phantom, Solflare). Connecting and signing happen in one wallet hand-off. The only thing you sign is a sign-in message: free, moves no funds, no transactions.
+- **Sign in with your Solana wallet** through Seeker Connect, as wired by the template: the Seeker Wallet on a Seeker, or any Mobile Wallet Adapter wallet (Phantom, Solflare) on other Android phones. You connect, then sign a one-time sign-in message from our server. The only thing you sign is a sign-in message: free, moves no funds, no transactions.
 - **Wallet tab (main)**: your real on-chain Solana trading over the last 30 days (up to your last 300 transactions):
   - total, realized and unrealized PnL (average-cost method)
   - win rate on closed tokens
@@ -15,8 +18,8 @@ Netro Pocket is a native Android app (Kotlin and Jetpack Compose) from the team 
   - open bags priced live by CoinGecko
   - best and worst trade, and your recent swaps
 - **Practice tab (optional)**: link your Netro Signal Telegram account with a one-time code (`/pocket` in the bot) to see your practice record (fake money): win rate, the alert types that work for you, and practice bags. Dead practice bags can be written off from the app through the bot's own `/writeoff`. Real wallet bags never get a write-off button, because Pocket can't and won't touch real positions.
-- **Market**: BTC, SOL, ETH and BNB prices plus the total crypto market cap, from CoinGecko.
-- **Big-move nudges**: local notifications when an open bag moves 15, 25 or 50 points.
+- **Market**: BTC, SOL, ETH and BNB prices plus the total crypto market cap, from CoinGecko, and **Your tokens**: paste up to 10 Solana token addresses to watch their price and 24h change.
+- **Big-move nudges**: local notifications when an open bag or a watched token moves 15, 25 or 50 points.
 - **Light and dark mode**: follows your phone by default. A labeled **☀️ Light** / **🌙 Dark** pill sits on every main screen's top bar (never a bare icon), and Settings has a System / Light / Dark choice.
 
 Pocket is read-only analytics. It never holds keys, never signs transactions and never trades.
@@ -28,11 +31,11 @@ Prices and market data come from the **[CoinGecko API](https://www.coingecko.com
 1. Download `NetroPocket-1.2.1.apk` (or the always-latest `NetroPocket.apk`) from the [latest release](../../releases/latest), or tap **Download for Android** on [pocket.netroverthq.com](https://pocket.netroverthq.com).
 2. On your Seeker or any Android 8+ phone, open the file and allow installs from this source.
 3. You need a Solana wallet app with Mobile Wallet Adapter (Seeker's built-in wallet, Phantom or Solflare).
-4. Open Netro Pocket, tap **Connect wallet** and approve the sign-in message. Your wallet tab fills in within a few seconds. Linking Netro Signal (Practice tab) is optional.
+4. Open Netro Pocket, tap the Seeker Connect button, approve the connection in your wallet, then approve the sign-in message. Your wallet tab fills in within a few seconds. Linking Netro Signal (Practice tab) is optional.
 
 ## How it fits together
 ```
-Android app (Kotlin, Jetpack Compose, MWA)
+Android app (Kotlin, Jetpack Compose, Seeker Connect / MWA; from the kotlin-compose-minimal template)
    │  HTTPS
    ▼
 pocketapi.py  (own service: wallet sign-in, CoinGecko proxy, link codes)
@@ -59,7 +62,7 @@ pocketq.py inside the Netro Signal bot process → practice.writeoff (same lock 
 - The service runs sandboxed under systemd. Practice write-offs only touch the signed-in user's own exact token.
 
 ## Build the APK
-Requirements: JDK 17 and the Android SDK (platform 35, build-tools 35).
+Requirements: JDK 17 or newer and the Android SDK (platform 37, as set by the template; the Android Gradle plugin downloads it if missing). Run Gradle from `app/`.
 ```
 cd app
 echo "sdk.dir=/path/to/android-sdk" > local.properties

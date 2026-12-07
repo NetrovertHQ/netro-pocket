@@ -1,0 +1,34 @@
+2026-12-07T15:52:23+01:00
+$ npx -y solana-mobile@latest create netro-pocket-tpl --template kotlin-compose-minimal --skip-install
+┌  solana-mobile create
+│
+◇  Cloned template to /workspace/netro-pocket-tpl-work/netro-pocket-tpl
+│
+│
+▲  Could not find adb version. Please install adb. https://docs.expo.dev/get-started/set-up-your-environment/?platform=android&device=physical&mode=development-build&buildEnv=local
+│
+▲  initScriptRename: 'paths' is deprecated and is removed in the next major version, use 'in' instead: Kotlin Compose Minimal
+◇  Init script done
+│
+◇  Initialized git repo
+│
+◇  Installation successful ─────────────────────────────────────────────────╮
+│                                                                           │
+│  That's it!                                                               │
+│                                                                           │
+│  Change to your new directory:                                            │
+│                                                                           │
+│  cd ./netro-pocket-tpl                                                    │
+│                                                                           │
+│  Install dependencies:                                                    │
+│                                                                           │
+│  npm install                                                              │
+│                                                                           │
+│  Open this project in Android Studio, or build it from the command line:  │
+│                                                                           │
+│  ./gradlew build                                                          │
+│                                                                           │
+├───────────────────────────────────────────────────────────────────────────╯
+│
+└  Good luck with your project!
+
