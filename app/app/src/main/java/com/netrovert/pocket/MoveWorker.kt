@@ -20,6 +20,7 @@ class MoveWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     override suspend fun doWork(): Result {
         val store = Store(applicationContext)
         if (!store.notifyOn || store.session == null) return Result.success()
+        if (!Sess.ensure(store)) { store.signOut(); return Result.success() }
         data class Bag(val key: String, val symbol: String, val pct: Double, val value: Double, val practice: Boolean)
         val bags = mutableListOf<Bag>()
         val rw = Api.get("/wallet", store.session)

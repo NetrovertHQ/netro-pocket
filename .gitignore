@@ -16,3 +16,4 @@ staged-bot/
 ks_pass*
 *.env
 cg.env
+work/

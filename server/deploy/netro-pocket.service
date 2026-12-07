@@ -1,0 +1,52 @@
+[Unit]
+Description=Netro Pocket API (read-only on bot data, CoinGecko proxy)
+After=network.target
+
+[Service]
+User=netro
+WorkingDirectory=/home/netro/pocket
+EnvironmentFile=/home/netro/.netro_signal.env.systemd
+EnvironmentFile=/home/netro/pocket/pocket.env
+ExecStart=/home/netro/pocket/venv/bin/python pocketapi.py
+Restart=always
+RestartSec=5
+UMask=0077
+# --- filesystem: the process sees only its own folder (data is the one writable path) and the bot's folder read-only.
+# Secrets files (/home/netro/.netro_signal.env*, ssh keys, other repos) are hidden; systemd loads the env files before sandboxing.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+TemporaryFileSystem=/home/netro:ro
+BindReadOnlyPaths=/home/netro/pocket /home/netro/workspace/copytrade/tg_bot
+BindPaths=/home/netro/pocket/data
+ReadWritePaths=/home/netro/pocket/data
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+# --- privileges and kernel surface
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+# --- limits
+MemoryMax=200M
+TasksMax=128
+LimitNOFILE=2048
+
+[Install]
+WantedBy=multi-user.target

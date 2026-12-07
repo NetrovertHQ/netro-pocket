@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.solana.mobilewalletadapter.clientlib.ActivityResultSender
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -15,6 +16,7 @@ enum class Screen { Welcome, Link, Home }
 enum class WPhase { Checking, Confirm, Blocked, Working, Done, Failed }
 data class WriteOff(val pos: Position, val phase: WPhase, val livePrice: Double? = null, val message: String? = null)
 
+@OptIn(DelicateCoroutinesApi::class)
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val store = Store(app)
     private val mwa = Wallet(store)
@@ -102,7 +104,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 is Wallet.Out.Signed -> {
                     val r = Api.post("/auth", JSONObject().put("wallet", out.wallet).put("message", msg).put("signature", out.signatureB64))
                     if (!r.ok) { error = r.message; prefetchChallenge(); return@launch }
-                    store.session = r.body.getString("session"); store.wallet = out.wallet
+                    store.saveSession(r.body.getString("session"), r.body.optLong("expires_at"), r.body.optLong("refresh_after")); store.wallet = out.wallet
                     store.linked = r.body.optBoolean("linked"); linked = store.linked
                     screen = Screen.Home; refresh()
                 }
@@ -133,7 +135,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh(pull: Boolean = false) {
-        loadWallet(force = pull)
+        viewModelScope.launch {
+            if (!Sess.ensure(store)) { error = "Please sign in again."; signOut(); return@launch }   // also swaps in a fresh token when it is close to expiring
+            loadWallet(force = pull)
+            refreshMe(pull)
+        }
+    }
+
+    private fun refreshMe(pull: Boolean) {
         if (meJob?.isActive == true) return
         meJob = viewModelScope.launch {
             refreshing = pull; meError = null
@@ -190,11 +199,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun unlink() = viewModelScope.launch {
         busy = true
-        Api.post("/unlink", JSONObject(), store.session)
+        val r = Api.post("/unlink", JSONObject(), store.session)
+        // The server revokes the old token on unlink and hands back a fresh one: the old token is cleared from the phone.
+        if (r.ok && r.body.has("session")) store.saveSession(r.body.getString("session"), r.body.optLong("expires_at"), r.body.optLong("refresh_after"))
+        else if (r.code == 401) { busy = false; signOut(); return@launch }
         store.linked = false; linked = false; store.lastMe = null; me = null; busy = false
     }
 
     fun signOut() {
+        val old = store.session
+        if (old != null) kotlinx.coroutines.GlobalScope.launch { Api.post("/signout", JSONObject(), old) }   // server-side revoke, best effort
         MoveWorker.cancel(getApplication()); store.signOut(); notifyOn = false; store.notifyOn = false
         me = null; wallet = null; linked = false; screen = Screen.Welcome; prefetchChallenge()
     }

@@ -443,7 +443,7 @@ fun LazyListScope.settings(vm: AppViewModel, askNotify: () -> Unit) {
     item(key = "b") {
         val ctx = LocalContext.current
         Card {
-            Text("Netro Pocket 1.1.1 · by Netrovert", color = C.text, fontSize = 14.sp)
+            Text("Netro Pocket 1.2.0 · by Netrovert", color = C.text, fontSize = 14.sp)
             Spacer(Modifier.height(4.dp))
             Text("your wallet's trades, live in your pocket. Read-only: Pocket reads your public swaps, never holds keys, never signs transactions and never trades.", color = C.muted, fontSize = 13.sp, lineHeight = 18.sp)
             Spacer(Modifier.height(10.dp))

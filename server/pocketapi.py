@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("POCKET_DATA", os.path.join(HERE, "data"))
 sys.path.insert(0, HERE); sys.path.append(BOT_DIR)
 import dashboard, pocketlink, pocketq, walletpnl  # dashboard.py is the bot's read-only stats builder
-from nacl.signing import VerifyKey
+import pocketauth
 
 CG = "https://pro-api.coingecko.com/api/v3"
 NET = {"solana": "solana", "sol": "solana", "base": "base", "ethereum": "eth", "eth": "eth", "bsc": "bsc", "bnb": "bsc",
@@ -21,11 +21,8 @@ NET = {"solana": "solana", "sol": "solana", "base": "base", "ethereum": "eth", "
        "polygon": "polygon_pos", "ink": "ink"}
 CHAIN_LABEL = {"solana": "Solana", "base": "Base", "eth": "Ethereum", "bsc": "BNB", "robinhood": "Robinhood", "elysium": "Elysium",
                "hyperevm": "HyperEVM", "avax": "Avalanche", "arbitrum": "Arbitrum", "polygon_pos": "Polygon", "ink": "Ink"}
-SESSION_TTL = 30 * 86400
-NONCE_TTL = 600
 MAX_PRICED = 60
-B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-LK = threading.Lock(); RATE = {}; USED_NONCES = {}; PX = {}; MKT = {}; ME = {}
+LK = threading.Lock(); LIM = pocketauth.Limiter(); PX = {}; MKT = {}; ME = {}
 STATS = {"cg_calls": 0, "cg_errors": 0}
 
 
@@ -33,20 +30,6 @@ def env(n, d=""): return (os.environ.get(n) or d).strip()
 def _secret():
     s = env("POCKET_SECRET"); return s.encode() if len(s) >= 32 else None
 def b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
-def unb64(s): return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
-
-
-def b58decode(s):
-    n = 0
-    for ch in s:
-        i = B58.find(ch)
-        if i < 0: raise ValueError("bad base58")
-        n = n * 58 + i
-    raw = n.to_bytes((n.bit_length() + 7) // 8, "big") if n else b""
-    return b"\0" * (len(s) - len(s.lstrip("1"))) + raw
-
-
-def mac(tag, body): return b64(hmac.new(_secret(), tag + body.encode(), hashlib.sha256).digest()[:18])
 
 
 # ---------- links (own file, atomic writes) ----------
@@ -63,51 +46,6 @@ def _save_links(d):
 
 
 def chat_for(wallet): return (_links().get(wallet) or {}).get("chat")
-
-
-# ---------- auth ----------
-def challenge():
-    ts = int(time.time()); rnd = secrets.token_hex(8); body = f"{ts}.{rnd}"
-    nonce = body + "." + mac(b"pn1|", body)
-    iso = datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    msg = ("Sign in to Netro Pocket\n\nThis only proves you own this wallet. It is free and moves no funds.\n\n"
-           f"Nonce: {nonce}\nIssued: {iso}")
-    return {"nonce": nonce, "message": msg, "expires_in": NONCE_TTL}
-
-
-def check_signin(wallet, message, sig_b64):
-    if not (isinstance(wallet, str) and re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}", wallet)): return "bad_wallet"
-    m = re.search(r"\nNonce: (\d+)\.([0-9a-f]{16})\.([A-Za-z0-9_-]+)\n", message or "")
-    if not m or not (message.startswith("Sign in to Netro Pocket\n")): return "bad_message"
-    body = f"{m.group(1)}.{m.group(2)}"
-    if not hmac.compare_digest(m.group(3), mac(b"pn1|", body)): return "bad_nonce"
-    if time.time() - int(m.group(1)) > NONCE_TTL: return "expired"
-    try:
-        pk = b58decode(wallet); sig = base64.b64decode(sig_b64)
-        if len(pk) != 32 or len(sig) != 64: return "bad_signature"
-        VerifyKey(pk).verify(message.encode(), sig)
-    except Exception:
-        return "bad_signature"
-    with LK:
-        now = time.time()
-        for k in [k for k, t in USED_NONCES.items() if now - t > NONCE_TTL]: USED_NONCES.pop(k, None)
-        if body in USED_NONCES: return "nonce_used"
-        USED_NONCES[body] = now
-    return None
-
-
-def make_session(wallet):
-    body = b64(f"{wallet}.{int(time.time() + SESSION_TTL)}".encode())
-    return body + "." + mac(b"ps1|", body)
-
-
-def read_session(tok):
-    if not isinstance(tok, str) or tok.count(".") != 1 or len(tok) > 300: return None
-    body, sig = tok.split(".")
-    if not hmac.compare_digest(sig, mac(b"ps1|", body)): return None
-    try: wallet, exp = unb64(body).decode().rsplit(".", 1)
-    except Exception: return None
-    return wallet if int(exp) > time.time() else None
 
 
 # ---------- CoinGecko (server side only) ----------
@@ -218,8 +156,8 @@ def me(wallet):
 def bag_action(wallet, token, action):
     chat = chat_for(wallet)
     if not chat: return 409, {"error": "not_linked", "message": "Link your Telegram first."}
-    u = dashboard.user(chat) or {}
-    if not isinstance(token, str) or token not in (u.get("positions") or {}):
+    u = dashboard.user(chat) or {}   # chat comes only from the server-side link table for THIS session's wallet, never from the request
+    if not isinstance(token, str) or len(token) > 120 or token not in (u.get("positions") or {}):
         return 404, {"error": "not_held", "message": "You don't hold that one anymore. Pull to refresh."}
     rid = secrets.token_hex(12); ts = int(time.time())
     q = pocketq.QDIR; os.makedirs(q, exist_ok=True)
@@ -242,29 +180,33 @@ def bag_action(wallet, token, action):
 
 
 # ---------- HTTP ----------
-def limited(ip, bucket, per_min):
-    now = time.time()
-    with LK:
-        k = (ip, bucket); q = [t for t in RATE.get(k, []) if now - t < 60]; q.append(now); RATE[k] = q
-        if len(RATE) > 10000: RATE.clear()
-        return len(q) > per_min
+# (rule name) -> (per-IP limit, per-wallet limit, window seconds). Wallet limits apply once a session or wallet is known.
+RULES = {
+    "health": (60, None, 60), "challenge": (15, None, 60), "market": (30, None, 60), "wallet": (60, 30, 60), "me": (60, 30, 60),
+    "auth": (20, 10, 60), "refresh": (20, 12, 60), "signout": (20, 12, 60), "link": (12, 5, 600), "check": (20, 12, 60),
+    "writeoff": (10, 5, 60), "unlink": (10, 6, 600),
+}
 
 
 class H(BaseHTTPRequestHandler):
     server_version = "netro-pocket"; sys_version = ""
     protocol_version = "HTTP/1.1"
+    timeout = 15  # slow clients can't hold a thread
 
-    def _json(self, code, obj):
+    def _json(self, code, obj, retry=None):
         b = json.dumps(obj, separators=(",", ":")).encode()
         self.send_response(code); self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store"); self.send_header("X-Content-Type-Options", "nosniff")
+        if retry: self.send_header("Retry-After", str(retry))
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
     def _ip(self): return self.headers.get("X-Real-IP") or self.client_address[0]
 
-    def _wallet(self):
+    def _token(self):
         a = self.headers.get("Authorization", "")
-        return read_session(a[7:].strip()) if a.startswith("Bearer ") else None
+        return a[7:].strip() if a.startswith("Bearer ") else ""
+
+    def _wallet(self): return pocketauth.read_session(self._token())
 
     def _body(self):
         try:
@@ -273,69 +215,106 @@ class H(BaseHTTPRequestHandler):
             return json.loads(self.rfile.read(n) or b"{}")
         except Exception: return None
 
+    def _limit(self, rule, wallet=None, extra=()):
+        """Per-IP and per-wallet limits for this endpoint. Returns True after answering 429."""
+        ip_n, w_n, win = RULES[rule]; ip = self._ip()
+        waits = [LIM.hit(("ip", rule, ip), ip_n, win)]
+        if wallet and w_n: waits.append(LIM.hit(("w", rule, wallet), w_n, win))
+        for key, n, w in extra: waits.append(LIM.hit(key, n, w))
+        wait = max(waits)
+        if wait: self._json(429, {"error": "slow_down", "message": "Too many tries. Wait a minute and try again."}, retry=wait); return True
+        return False
+
+    def _session_reply(self, w, tok, exp, **extra):
+        out = {"session": tok, "expires_at": int(exp), "refresh_after": int(max(0, exp - 4 * 86400)), "linked": bool(chat_for(w))}; out.update(extra)
+        return self._json(200, out)
+
     def do_GET(self):
         path = urlparse(self.path).path
-        if path == "/pocket/api/health": return self._json(200, {"ok": True})
-        if limited(self._ip(), "get", 90): return self._json(429, {"error": "slow_down", "message": "Too many requests. Try again in a minute."})
+        rule = {"/pocket/api/health": "health", "/pocket/api/challenge": "challenge", "/pocket/api/market": "market",
+                "/pocket/api/wallet": "wallet", "/pocket/api/me": "me"}.get(path)
+        if not rule: return self._json(404, {"error": "not_found"})
+        w = self._wallet() if rule in ("wallet", "me") else None
+        if rule in ("wallet", "me") and not w: 
+            if self._limit(rule): return
+            return self._json(401, {"error": "signed_out", "message": "Please sign in again."})
+        q = parse_qs(urlparse(self.path).query); force = q.get("refresh") == ["1"]
+        extra = [(("w", "wallet_refresh", w), 4, 600), (("ip", "wallet_refresh", self._ip()), 20, 600)] if (rule == "wallet" and force) else []
+        if rule != "health" and self._limit(rule, w, extra): return
+        if rule == "health" and self._limit(rule): return
         try:
-            if path == "/pocket/api/challenge": return self._json(200, challenge())
-            if path == "/pocket/api/market": return self._json(200, market())
-            if path == "/pocket/api/wallet":
-                w = self._wallet()
-                if not w: return self._json(401, {"error": "signed_out", "message": "Please sign in again."})
-                q = parse_qs(urlparse(self.path).query)
+            if rule == "health": return self._json(200, {"ok": True})
+            if rule == "challenge": return self._json(200, pocketauth.challenge())
+            if rule == "market": return self._json(200, market())
+            if rule == "wallet":
                 c = walletpnl._load_cache(w)
                 stale = time.time() - c.get("scanned_ts", 0) > 300
-                st = walletpnl.start_sync(w, force=q.get("refresh") == ["1"]) if (stale or q.get("refresh") == ["1"]) else (walletpnl._SYNC.get(w) or {})
+                st = walletpnl.start_sync(w, force=force) if (stale or force) else (walletpnl._SYNC.get(w) or {})
                 out = dict(walletpnl.build(w, cg)) if c.get("scanned_ts") else {"wallet": w, "has_activity": False, "scanned": 0, "first_sync": True}
                 out["sync"] = {"running": bool(st.get("running")), "done": st.get("done", 0), "total": st.get("total", 0), "error": st.get("error")}
                 out["linked"] = bool(chat_for(w))
                 return self._json(200, out)
-            if path == "/pocket/api/me":
-                w = self._wallet()
-                if not w: return self._json(401, {"error": "signed_out", "message": "Please sign in again."})
-                return self._json(*me(w))
+            if rule == "me": return self._json(*me(w))
         except Exception as e:
             sys.stderr.write(f"pocket error {type(e).__name__}: {e}\n"); return self._json(500, {"error": "server", "message": "Something went wrong. Pull to try again."})
-        return self._json(404, {"error": "not_found"})
 
     def do_POST(self):
-        path = urlparse(self.path).path
-        if limited(self._ip(), "post", 20): return self._json(429, {"error": "slow_down", "message": "Too many tries. Wait a minute."})
+        path = urlparse(self.path).path; ip = self._ip()
+        rule = {"/pocket/api/auth": "auth", "/pocket/api/session/refresh": "refresh", "/pocket/api/signout": "signout", "/pocket/api/link": "link",
+                "/pocket/api/bag/check": "check", "/pocket/api/bag/writeoff": "writeoff", "/pocket/api/unlink": "unlink"}.get(path)
+        if not rule: return self._json(404, {"error": "not_found"})
+        if rule == "auth" and LIM.count(("authfail", ip), 600) >= 10:
+            return self._json(429, {"error": "slow_down", "message": "Too many failed sign-ins. Try again in a few minutes."}, retry=300)
+        tok = self._token(); w = self._wallet()
         b = self._body()
         if b is None: return self._json(400, {"error": "bad_request"})
+        claimed = b.get("wallet") if rule == "auth" and isinstance(b.get("wallet"), str) and len(b["wallet"]) <= 44 else None
+        extra = [(("ip", "post_all", ip), 40, 60)]
+        if rule == "writeoff": extra.append((("w", "writeoff_h", w or ""), 20, 3600))
+        if rule == "auth": extra.append((("ip", "auth_h", ip), 60, 3600))
+        if self._limit(rule, w or claimed, extra): return
         try:
-            if path == "/pocket/api/auth":
-                err = check_signin(b.get("wallet"), b.get("message"), b.get("signature"))
-                if err: return self._json(401, {"error": err, "message": "Couldn't verify the signature. Try connecting again."})
-                w = b["wallet"]; return self._json(200, {"session": make_session(w), "linked": bool(chat_for(w))})
-            w = self._wallet()
+            if rule == "auth":
+                err = pocketauth.check_signin(b.get("wallet"), b.get("message"), b.get("signature"))
+                if err:
+                    LIM.add(("authfail", ip)); return self._json(401, {"error": err, "message": "Couldn't verify the signature. Try connecting again."})
+                wl = b["wallet"]; t, exp = pocketauth.new_session(wl)
+                return self._session_reply(wl, t, exp)
+            if rule == "refresh":
+                r = pocketauth.refresh_session(tok)
+                if not r: return self._json(401, {"error": "signed_out", "message": "Please sign in again."})
+                return self._session_reply(r[0], r[1], r[2])
+            if rule == "signout":
+                pocketauth.revoke_session(tok); return self._json(200, {"ok": True})
             if not w: return self._json(401, {"error": "signed_out", "message": "Please sign in again."})
-            if path == "/pocket/api/link":
-                chat = pocketlink.verify(b.get("code"))
-                if not chat: return self._json(400, {"error": "bad_code", "message": "That code didn't work or expired. Get a fresh one from the bot."})
+            if rule == "link":
+                if LIM.count(("linkfail", w), 900) >= 5: return self._json(429, {"error": "slow_down", "message": "Too many wrong codes. Wait a few minutes."}, retry=300)
+                code = b.get("code"); chat = pocketlink.verify(code) if isinstance(code, str) and len(code) < 80 else None
+                if not chat or pocketauth.code_used(code.strip().upper()):
+                    LIM.add(("linkfail", w)); return self._json(400, {"error": "bad_code", "message": "That code didn't work or expired. Get a fresh one from the bot."})
                 with LK:
                     d = _links(); d[w] = {"chat": chat, "ts": int(time.time())}; _save_links(d)
                 sys.stderr.write("pocket linked a wallet\n")
                 return self._json(200, {"linked": True})
-            if path in ("/pocket/api/bag/check", "/pocket/api/bag/writeoff"):
-                if limited(self._ip(), "bag", 12): return self._json(429, {"error": "slow_down", "message": "Too many tries. Wait a minute."})
-                return self._json(*bag_action(w, b.get("token"), path.rsplit("/", 1)[-1]))
-            if path == "/pocket/api/unlink":
+            if rule in ("check", "writeoff"):
+                return self._json(*bag_action(w, b.get("token"), rule))
+            if rule == "unlink":
                 with LK:
-                    d = _links(); d.pop(w, None); _save_links(d)
-                return self._json(200, {"linked": False})
+                    d = _links(); gone = d.pop(w, None) or {}; _save_links(d)
+                ME.pop(gone.get("chat"), None)
+                pocketauth.revoke_wallet(w); t, exp = pocketauth.new_session(w)   # old token dies, app swaps to the fresh one
+                return self._session_reply(w, t, exp, linked=False)
         except Exception as e:
             sys.stderr.write(f"pocket error {type(e).__name__}: {e}\n"); return self._json(500, {"error": "server", "message": "Something went wrong. Try again."})
         return self._json(404, {"error": "not_found"})
 
-    def log_message(self, fmt, *args):  # path only, never headers or bodies
+    def log_message(self, fmt, *args):  # path only, never headers, bodies or tokens
         sys.stderr.write("pocket %s %s\n" % (self.command, urlparse(self.path).path))
 
 
 def main(port=8788):
-    if not _secret() or not pocketlink._secret(): sys.stderr.write("pocket: POCKET_SECRET/DASH_SECRET missing, refusing to start\n"); sys.exit(1)
-    srv = ThreadingHTTPServer(("127.0.0.1", port), H); srv.daemon_threads = True
+    if not pocketauth._secret() or not pocketlink._secret(): sys.stderr.write("pocket: POCKET_SECRET/DASH_SECRET missing, refusing to start\n"); sys.exit(1)
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H); srv.daemon_threads = True; srv.request_queue_size = 64
     sys.stderr.write(f"pocket: listening on 127.0.0.1:{port}\n"); srv.serve_forever()
 
 
