@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Privacy policy | Netro Pocket</title>
+<meta name="description" content="What Netro Pocket collects and what it does not: wallet signature sign-in, public swaps read server-side, prices by CoinGecko, no ads and no data selling.">
+<link rel="canonical" href="https://pocket.netroverthq.com/privacy">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Netro Pocket"><meta property="og:title" content="Netro Pocket: Privacy policy"><meta property="og:description" content="What Netro Pocket collects and what it does not: wallet signature sign-in, public swaps read server-side, prices by CoinGecko, no ads and no data selling.">
+<meta property="og:url" content="https://pocket.netroverthq.com/privacy"><meta property="og:image" content="https://pocket.netroverthq.com/og.png"><meta name="twitter:card" content="summary_large_image">
+<style>:root{--bg:#0D0E11;--card:#16181D;--line:#262A32;--text:#F2F2F3;--muted:#9A9EA7;--orange:#E47223;--glow:rgba(228,114,35,.14)}
+@media (prefers-color-scheme:light){:root{--bg:#F3F4F6;--card:#fff;--line:#D5D8DE;--text:#14161A;--muted:#5A5F69;--orange:#B84F0C;--glow:rgba(184,79,12,.08)}}
+:root:has(#t:checked){--bg:#F3F4F6;--card:#fff;--line:#D5D8DE;--text:#14161A;--muted:#5A5F69;--orange:#B84F0C;--glow:rgba(184,79,12,.08)}
+@media (prefers-color-scheme:light){:root:has(#t:checked){--bg:#0D0E11;--card:#16181D;--line:#262A32;--text:#F2F2F3;--muted:#9A9EA7;--orange:#E47223;--glow:rgba(228,114,35,.14)}}
+*{box-sizing:border-box;margin:0}html{-webkit-text-size-adjust:100%}
+body{min-height:100vh;background:radial-gradient(120% 40% at 50% 0%,var(--glow),transparent 70%),var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;padding:max(18px,env(safe-area-inset-top)) 18px 40px}
+.top{max-width:680px;margin:0 auto 18px;display:flex;align-items:center;gap:10px}
+.top a.brand{display:flex;align-items:center;gap:10px;color:var(--text);text-decoration:none;font-weight:700;font-size:18px;flex:1}
+.top img{width:38px;height:auto}
+#t{position:absolute;opacity:0;pointer-events:none}
+.tg{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 13px;font-size:14px;font-weight:600;white-space:nowrap}
+.tg .l{display:none}:root:has(#t:checked) .tg .d{display:none}:root:has(#t:checked) .tg .l{display:inline}
+@media (prefers-color-scheme:light){.tg .d{display:inline}.tg .l{display:none}:root:has(#t:checked) .tg .d{display:none}:root:has(#t:checked) .tg .l{display:inline}}
+#t:focus-visible+.top .tg,.tg:focus-within{outline:3px solid var(--text);outline-offset:2px}
+main{max-width:680px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px 20px}
+h1{font-size:30px;line-height:1.15;letter-spacing:-.02em}
+.date{color:var(--muted);font-size:14px;margin:6px 0 16px}
+h2{font-size:18px;margin:24px 0 6px}
+p,li{color:var(--text)}p{margin:8px 0}ul{margin:8px 0 8px 20px}li{margin:4px 0}
+.m{color:var(--muted)}a{color:var(--orange)}
+.box{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:14px 0;background:var(--bg)}
+footer{max-width:680px;margin:18px auto 0;text-align:center;color:var(--muted);font-size:13px}
+footer a{color:inherit}</style>
+</head>
+<body>
+<input type="checkbox" id="t" aria-label="Switch between light and dark">
+<div class="top"><a class="brand" href="/"><img src="/logo.png" width="220" height="160" alt="">Netro Pocket</a><label class="tg" for="t"><span class="d">🌙 Dark</span><span class="l">☀️ Light</span></label></div>
+<main>
+<h1>Privacy policy</h1>
+<p class="date">Last updated December 7, 2026</p>
+<p>Netro Pocket is a read-only Android app that shows the trading history of your own Solana wallet. It is made by Netrovert, a solo developer. This page says what it collects, why, and what it does not do.</p>
+<div class="box"><b>Short version.</b> You sign in with one free wallet signature. We never see your private keys and the app cannot move funds. We read your public on-chain swaps and price them with CoinGecko. No ads, no selling data, no analytics SDKs.</div>
+
+<h2>What we collect</h2>
+<ul>
+<li><b>Your wallet address.</b> You sign one sign-in message with your wallet app (Mobile Wallet Adapter). We check the signature and keep your address with a session record (random token stored as a hash, issue time, expiry). Sessions last 7 days, are refreshed while you use the app, never last more than 30 days from your signature, and are revoked when you sign out.</li>
+<li><b>Your public swaps.</b> Our server reads your wallet's recent public transactions (up to 300 or 30 days) through a Solana RPC provider, and keeps a parsed copy (token, amount, time) so refreshes only fetch new ones. Copies older than 30 days are dropped. The RPC provider receives your wallet address and transaction ids in those requests, because that is how on-chain data is read.</li>
+<li><b>Prices.</b> Our server asks CoinGecko for prices. Those requests contain token addresses, not your wallet address. The CoinGecko key stays on our server and is not in the app.</li>
+<li><b>Telegram link (optional).</b> If you link Netro Signal practice stats, we store which Telegram chat your wallet is linked to and when. Practice uses fake money. Tapping Unlink in Settings removes the link.</li>
+<li><b>Technical logs.</b> Our API logs only the request method and path. A temporary web server log records time, a shortened IP (IPv4 cut to its first three parts, IPv6 to its first three blocks), path without query, status, timing and a short user agent. It never holds wallet addresses or tokens, turns itself off after 48 hours, and its files are deleted after 7 days. Rate limiting keeps request counters in memory only.</li>
+</ul>
+
+<h2>On your device</h2>
+<ul>
+<li>Your session token, wallet connection token and the last account data are stored encrypted with the Android Keystore. Theme and notification settings are stored normally.</li>
+<li>App backups are turned off, and the app only talks to our server over HTTPS.</li>
+<li>Big-move notifications are optional and need your permission. When on, the app checks your wallet bags about every 15 minutes through our server.</li>
+</ul>
+
+<h2>What we do not do</h2>
+<ul>
+<li>We never ask for or see private keys or seed phrases, and the app never signs transactions or trades.</li>
+<li>No ads. We do not sell or rent your data. No analytics or crash-reporting SDKs. No tracking across apps.</li>
+</ul>
+
+<h2>Who else gets data</h2>
+<p>Only the services needed to run the app: our own server, a Solana RPC provider (wallet address and transaction ids), CoinGecko (token addresses) and Telegram if you choose to link. We do not share data with anyone else unless the law requires it.</p>
+
+<h2>Your choices and deletion</h2>
+<p>Sign out in Settings to end your session and clear the app's stored data. Uninstalling removes everything on your phone. To delete the server copy of your swap cache and Telegram link, message us and we will delete it.</p>
+
+<h2>Children</h2>
+<p>Netro Pocket is not meant for children under 13.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, the date above changes. Material changes will also be noted in the app's release notes.</p>
+<p>Contact: Telegram <a href="https://t.me/netrovert1" rel="noopener">@netrovert1</a> or <a href="https://netroverthq.com" rel="noopener">netroverthq.com</a>.</p>
+</main>
+<footer><a href="/">Home</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="https://netroverthq.com" rel="noopener">netroverthq.com</a></footer>
+</body>
+</html>

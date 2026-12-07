@@ -1,0 +1,45 @@
+Netro Pocket: dApp Store form (paste ready)
+
+App name:
+Netro Pocket
+
+Short description (41/50):
+your wallet's trades, live in your pocket
+
+Long description:
+Connect your Solana wallet and see how you actually trade. Netro Pocket reads your real on-chain swaps and turns them into a clean dashboard on your phone.
+
+- Real PnL and win rate from your swaps
+- Open bags priced live by CoinGecko
+- Your best and worst trades at a glance
+- A notification when a bag makes a big move
+- Light and dark mode
+
+Read-only and safe: you sign in with one message signature in your wallet. The app never asks for your seed phrase and can't move your funds.
+
+Already use Netro Signal on Telegram? Link it to see your practice trading stats too.
+
+Prices by CoinGecko.
+
+Package name:
+com.netrovert.pocket
+
+Category:
+Finance (or DeFi / Tools if Finance isn't listed)
+
+App website:
+https://pocket.netroverthq.com
+
+Terms of service URL:
+https://pocket.netroverthq.com/terms
+
+Privacy policy URL:
+https://pocket.netroverthq.com/privacy
+
+Support email / Contact email:
+[your email]
+
+What's New (first release, 1.2.1):
+First release. Connect your Solana wallet to see your real PnL, open bags priced live by CoinGecko and your best trades. Smoother first sign-in.
+
+APK for the release: NetroPocket-1.2.1.apk (already on your Telegram)
