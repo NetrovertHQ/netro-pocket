@@ -1,6 +1,0 @@
--keep class com.solana.mobilewalletadapter.** { *; }
--dontwarn com.solana.**
--dontwarn org.bouncycastle.**
--dontwarn okhttp3.internal.platform.**
--dontwarn org.conscrypt.**
--dontwarn org.openjsse.**
