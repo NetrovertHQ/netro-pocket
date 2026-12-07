@@ -35,6 +35,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var marketError by mutableStateOf<String?>(null)
     var notifyOn by mutableStateOf(store.notifyOn)
     var threshold by mutableStateOf(store.threshold)
+    var themeChoice by mutableStateOf(ThemeChoice.from(store.theme))
+
+    fun setTheme(c: ThemeChoice) { themeChoice = c; store.theme = c.id }
 
     var writeOff by mutableStateOf<WriteOff?>(null)
 

@@ -34,6 +34,9 @@ class Store(ctx: Context) {
     var threshold: Int
         get() = p.getInt("threshold", 25)
         set(v) = p.edit().putInt("threshold", v).apply()
+    var theme: String
+        get() = p.getString("theme", "system") ?: "system"
+        set(v) = p.edit().putString("theme", v).apply()
     var notified: JSONObject
         get() = runCatching { JSONObject(p.getString("notified", "{}")!!) }.getOrDefault(JSONObject())
         set(v) = p.edit().putString("notified", v.toString()).apply()

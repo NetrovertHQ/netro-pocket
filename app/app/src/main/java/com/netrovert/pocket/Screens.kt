@@ -70,6 +70,9 @@ fun ErrorLine(e: String?) {
 @Composable
 fun WelcomeScreen(vm: AppViewModel, onConnect: () -> Unit) {
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.weight(1f)); ThemeToggle()
+        }
         Spacer(Modifier.weight(1f))
         Image(painterResource(R.drawable.logo_mark), null, Modifier.size(width = 110.dp, height = 80.dp))
         Spacer(Modifier.height(22.dp))
@@ -249,12 +252,12 @@ fun LazyListScope.overview(vm: AppViewModel) = loadingOr(vm, skeleton = {
 }
 
 @Composable
-fun Tile(label: String, value: String, sub: String, modifier: Modifier = Modifier, subColor: androidx.compose.ui.graphics.Color = C.muted) {
+fun Tile(label: String, value: String, sub: String, modifier: Modifier = Modifier, subColor: androidx.compose.ui.graphics.Color? = null) {
     Column(modifier.height(92.dp).clip(RoundedCornerShape(18.dp)).background(C.card).padding(14.dp)) {
         Text(label, color = C.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.weight(1f))
         Text(value, color = C.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(sub, color = subColor, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(sub, color = subColor ?: C.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -282,9 +285,10 @@ fun AlertCard(a: AlertRow) {
 fun Spark(v: List<Double>, modifier: Modifier) {
     val lo = minOf(0.0, v.min()); val hi = maxOf(0.0, v.max()); val span = (hi - lo).takeIf { it > 0 } ?: 1.0
     val col = C.pnl(v.last())
+    val axis = C.line
     Canvas(modifier) {
         val y = { x: Double -> (size.height * (1 - (x - lo) / span)).toFloat() }
-        drawLine(C.line, Offset(0f, y(0.0)), Offset(size.width, y(0.0)), strokeWidth = 2f)
+        drawLine(axis, Offset(0f, y(0.0)), Offset(size.width, y(0.0)), strokeWidth = 2f)
         val p = Path(); v.forEachIndexed { i, x -> val px = size.width * i / (v.size - 1); if (i == 0) p.moveTo(px, y(x)) else p.lineTo(px, y(x)) }
         drawPath(p, col, style = Stroke(width = 5f, cap = StrokeCap.Round))
     }
@@ -376,6 +380,28 @@ fun LazyListScope.market(vm: AppViewModel) {
 
 // ---------------- Settings ----------------
 fun LazyListScope.settings(vm: AppViewModel, askNotify: () -> Unit) {
+    item(key = "thT") { SectionTitle("Appearance") }
+    item(key = "th") {
+        Card {
+            Text("Theme", color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Spacer(Modifier.height(4.dp))
+            Text("Follows your phone, or stays light or dark.", color = C.muted, fontSize = 13.sp)
+            Spacer(Modifier.height(12.dp))
+            val opts = listOf(ThemeChoice.System, ThemeChoice.Light, ThemeChoice.Dark)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                opts.forEachIndexed { i, c ->
+                    SegmentedButton(
+                        selected = vm.themeChoice == c, onClick = { vm.setTheme(c) },
+                        shape = SegmentedButtonDefaults.itemShape(i, opts.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = C.orange.copy(alpha = 0.18f), activeContentColor = C.orange,
+                            inactiveContentColor = C.text,
+                        ),
+                    ) { Text(c.label) }
+                }
+            }
+        }
+    }
     item(key = "nt") { SectionTitle("Nudges") }
     item(key = "n") {
         Card(Modifier.animateContentSize()) {
@@ -417,7 +443,7 @@ fun LazyListScope.settings(vm: AppViewModel, askNotify: () -> Unit) {
     item(key = "b") {
         val ctx = LocalContext.current
         Card {
-            Text("Netro Pocket 1.1.0 · by Netrovert", color = C.text, fontSize = 14.sp)
+            Text("Netro Pocket 1.1.1 · by Netrovert", color = C.text, fontSize = 14.sp)
             Spacer(Modifier.height(4.dp))
             Text("your wallet's trades, live in your pocket. Read-only: Pocket reads your public swaps, never holds keys, never signs transactions and never trades.", color = C.muted, fontSize = 13.sp, lineHeight = 18.sp)
             Spacer(Modifier.height(10.dp))

@@ -1,0 +1,1 @@
+Layout replicas of Netro Pocket 1.1.1, drawn from the app's light and dark palettes, type sizes and spacing. Not captures from a phone or emulator (the build box has no working device). The orange logo is the same transparent asset used in the app.

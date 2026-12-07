@@ -1,6 +1,7 @@
 package com.netrovert.pocket
 
 import android.Manifest
+import android.content.Context.MODE_PRIVATE
 import android.content.ClipboardManager
 import android.os.Build
 import android.os.Bundle
@@ -31,10 +32,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(SystemBarStyle.dark(0xFF0D0E11.toInt()), SystemBarStyle.dark(0xFF0D0E11.toInt()))
+        val startDark = ThemeChoice.from(getSharedPreferences("pocket", MODE_PRIVATE).getString("theme", "system"))
+            .isDark((resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+        enableEdgeToEdge(barStyle(startDark), barStyle(startDark))
         val sender = ActivityResultSender(this)  // must be created before the activity is STARTED
         setContent {
-            PocketTheme {
+            PocketTheme(vm.themeChoice, vm::setTheme) {
                 val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> vm.setNotify(ok) }
                 val askNotify = { if (Build.VERSION.SDK_INT >= 33) perm.launch(Manifest.permission.POST_NOTIFICATIONS) else vm.setNotify(true) }
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {

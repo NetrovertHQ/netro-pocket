@@ -17,6 +17,7 @@ Netro Pocket is a native Android app (Kotlin and Jetpack Compose) from the team 
 - **Practice tab (optional)**: link your Netro Signal Telegram account with a one-time code (`/pocket` in the bot) to see your practice record (fake money): win rate, the alert types that work for you, and practice bags. Dead practice bags can be written off from the app through the bot's own `/writeoff`. Real wallet bags never get a write-off button, because Pocket can't and won't touch real positions.
 - **Market**: BTC, SOL, ETH and BNB prices plus the total crypto market cap, from CoinGecko.
 - **Big-move nudges**: local notifications when an open bag moves 15, 25 or 50 points.
+- **Light and dark mode**: follows your phone by default. A labeled **☀️ Light** / **🌙 Dark** pill sits on every main screen's top bar (never a bare icon), and Settings has a System / Light / Dark choice.
 
 Pocket is read-only analytics. It never holds keys, never signs transactions and never trades.
 
@@ -24,7 +25,7 @@ Pocket is read-only analytics. It never holds keys, never signs transactions and
 Prices and market data come from the **[CoinGecko API](https://www.coingecko.com/en/api?utm_source=netropocket&utm_medium=referral)**. Every data screen in the app shows "by CoinGecko" with the CoinGecko mark. The CoinGecko key lives only on our server and is never shipped in the APK.
 
 ## Install (judges)
-1. Download `NetroPocket-1.1.0.apk` from the [latest release](../../releases/latest).
+1. Download `NetroPocket-1.1.1.apk` from the [latest release](../../releases/latest).
 2. On your Seeker or any Android 8+ phone, open the file and allow installs from this source.
 3. You need a Solana wallet app with Mobile Wallet Adapter (Seeker's built-in wallet, Phantom or Solflare).
 4. Open Netro Pocket, tap **Connect wallet** and approve the sign-in message. Your wallet tab fills in within a few seconds. Linking Netro Signal (Practice tab) is optional.
