@@ -29,6 +29,8 @@ data class WriteOff(val pos: Position, val phase: WPhase, val livePrice: Double?
 @OptIn(DelicateCoroutinesApi::class)
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val store = Store(app)
+    /** 1.4.0 features: chart, top traders, holdings, why it moved, dev watch, practice sell / TP-SL / copy, weekly card. */
+    val x by lazy { Extras(this) }
 
     // Wallet: Seeker Connect, set up exactly the way Solana Mobile's kotlin-compose-minimal template sets it up
     // (the certified Seeker Wallet on a Seeker, any Mobile Wallet Adapter wallet such as Phantom or Solflare elsewhere).
@@ -271,6 +273,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (!Sess.ensure(store)) { error = "Please sign in again."; signOut(); return@launch }   // also swaps in a fresh token when it is close to expiring
             loadWallet(force = pull)
             refreshMe(pull)
+            x.loadHoldings()
         }
     }
 
@@ -279,7 +282,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         meJob = viewModelScope.launch {
             refreshing = pull; meError = null
             launch { loadMarket() }
-            launch { loadQuotes() }
+            launch { loadQuotes(); x.refreshWhy() }
+            if (linked) x.loadDev()
             if (linked) {
                 val r = Api.get("/me", store.session)
                 when {
@@ -309,11 +313,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (w.firstSync && !w.syncing && (w.syncError != null || ++tries > 4)) {
                     wallet = null; walletError = "We couldn't read your wallet right now. Pull down to try again."; return@launch
                 }
-                if (!w.syncing && !w.firstSync) return@launch
+                if (!w.syncing && !w.firstSync) { x.refreshWhy(); return@launch }
                 kotlinx.coroutines.delay(1500)
             }
         }
     }
+
+    /** After a practice sell, TP/SL change or fake buy: reload the practice record right away. */
+    fun reloadMe() { meJob?.cancel(); refreshMe(false) }
 
     fun openLink() { error = null; screen = Screen.Link }
     fun closeLink() { error = null; screen = Screen.Home }
@@ -336,13 +343,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // The server revokes the old token on unlink and hands back a fresh one: the old token is cleared from the phone.
         if (r.ok && r.body.has("session")) store.saveSession(r.body.getString("session"), r.body.optLong("expires_at"), r.body.optLong("refresh_after"))
         else if (r.code == 401) { busy = false; signOut(); return@launch }
-        store.linked = false; linked = false; store.lastMe = null; me = null; busy = false
+        store.linked = false; linked = false; store.lastMe = null; me = null; busy = false; x.reset()
     }
 
     /** [clearWatch] is true only when the user taps Sign out, which also forgets their watched tokens on this phone. */
     fun signOut(clearWatch: Boolean = false) {
         if (clearWatch) { store.clearWatch(); watch = emptyList() }
-        quotes = emptyMap(); addOpen = false
+        quotes = emptyMap(); addOpen = false; x.reset()
         val old = store.session
         if (old != null) kotlinx.coroutines.GlobalScope.launch { Api.post("/signout", JSONObject(), old) }   // server-side revoke, best effort
         viewModelScope.launch { runCatching { seekerConnect.disconnect() } }   // forget the wallet authorization too, like the old build did

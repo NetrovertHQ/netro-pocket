@@ -300,7 +300,7 @@ def build(wallet, cg):
         "open": sorted(open_rows, key=lambda r: -(r.get("value") if r.get("value") is not None else r["cost"])),
         "best": max(trades, key=lambda t: t["pct"]) if trades and max(t["pct"] for t in trades) > 0 else None,
         "worst": min(trades, key=lambda t: t["pct"]) if trades and min(t["pct"] for t in trades) < 0 else None,
-        "recent": [{"symbol": (info.get(s["mint"]) or {}).get("symbol") or s["mint"][:4] + "…", "side": "buy" if s["qty"] > 0 else "sell",
+        "recent": [{"mint": s["mint"], "symbol": (info.get(s["mint"]) or {}).get("symbol") or s["mint"][:4] + "…", "side": "buy" if s["qty"] > 0 else "sell",
                     "usd": round(abs(s["usd_val"]), 2), "ts": s["ts"], "sig": s["sig"]} for s in reversed(swaps[-12:])],
         "balances_ok": bal is not None})
     # Weekly snapshot. pct = realized profit from sells in the last 7 days / the average-cost basis of what was sold.

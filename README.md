@@ -17,12 +17,18 @@ Netro Pocket is a native Android app (Kotlin and Jetpack Compose) from the team 
   - a 7-day or 30-day realized PnL chart
   - open bags priced live by CoinGecko
   - best and worst trade, and your recent swaps
+  - **1.4.0:** tap a bag for a light price chart (30s, 1m, 5m or 15m, one line, from CoinGecko onchain OHLCV) and its top traders
+  - **1.4.0:** tokenized stocks and real-world assets you hold (from CoinGecko wallet balances) in the same rows, with a small **Stock** or **RWA** tag
+  - **1.4.0:** a weekly snapshot card: realized profit from your sells in the last 7 days divided by what those tokens cost you (average cost). It can be hidden for the week or shared as an image.
+  - **1.4.0:** tap your best or worst trade to share it as a card with the Netro Pocket mark
 - **Practice tab (optional)**: link your Netro Signal Telegram account with a one-time code (`/pocket` in the bot) to see your practice record (fake money): win rate, the alert types that work for you, and practice bags. Dead practice bags can be written off from the app through the bot's own `/writeoff`. Real wallet bags never get a write-off button, because Pocket can't and won't touch real positions.
-- **Market**: BTC, SOL, ETH and BNB prices plus the total crypto market cap, from CoinGecko, and **Your tokens**: paste up to 10 Solana token addresses to watch their price and 24h change.
-- **Big-move nudges**: local notifications when an open bag or a watched token moves 15, 25 or 50 points.
+  - **1.4.0:** tap a practice bag to sell 25%, 50% or all, or set an optional take-profit (+50/+100/+200%) or stop-loss (−20/−30/−50%). These run the bot's own practice sell and TP/SL code, with every price and fill check it uses in Telegram.
+  - **1.4.0: Copy this trade (practice only)** from one of your own buys, a practice bag or a top trader's buy. The amount is pre-filled and editable, then the bot's token check is shown before you confirm a fake buy. Your real wallet is never touched.
+- **Market**: BTC, SOL, ETH and BNB prices plus the total crypto market cap, from CoinGecko, and **Your tokens**: paste up to 10 Solana token addresses to watch their price and 24h change. **1.4.0:** tap a token for the chart, its top traders by realized profit (CoinGecko, beta; likely bots with over 10,000 trades are marked) and each trader's recent buys, plus an optional **dev watch** that sends a Telegram alert from Netro Signal if the token's dev sells (linked accounts).
+- **Big-move nudges**: local notifications when an open bag or a watched token moves 15, 25 or 50 points. **1.4.0:** bags and watched tokens past that threshold show a one-line "why it moved" from market data (not news).
 - **Light and dark mode**: follows your phone by default. A labeled **☀️ Light** / **🌙 Dark** pill sits on every main screen's top bar (never a bare icon), and Settings has a System / Light / Dark choice.
 
-Pocket is read-only analytics. It never holds keys, never signs transactions and never trades.
+Pocket is read-only for your wallet. It never holds keys, never signs transactions and never trades with real funds. Practice actions use fake money and run inside the Netro Signal bot.
 
 ## Data attribution
 Prices and market data come from the **[CoinGecko API](https://www.coingecko.com/en/api?utm_source=netropocket&utm_medium=referral)**. Every data screen in the app shows "by CoinGecko" with the CoinGecko mark. The CoinGecko key lives only on our server and is never shipped in the APK.
@@ -42,10 +48,12 @@ pocketapi.py  (own service: wallet sign-in, CoinGecko proxy, link codes)
    ├─ walletpnl.py: reads the wallet's swaps over our server-side Solana RPC, cached and capped, priced with CoinGecko
    │  signed request files (HMAC, 60 s expiry)
    ▼
-pocketq.py inside the Netro Signal bot process → practice.writeoff (same lock and rules as the /writeoff command)
+pocketq.py inside the Netro Signal bot process → practice.writeoff / sell / TP-SL / buy preview and confirm, devwatch
+              (same lock and rules as the Telegram commands)
 ```
 - `app/`: the Android app (minSdk 26, targetSdk 35, `mobile-wallet-adapter-clientlib-ktx` 2.0.7).
 - `server/pocketapi.py`: the API, which runs behind nginx HTTPS at `/pocket/api/`.
+- `server/pocketx.py`: 1.4.0 read endpoints: chart, top traders, trader trades, holdings with Stock/RWA tags, why it moved (cached).
 - `server/walletpnl.py`: on-chain swap reader and PnL engine. The RPC endpoint comes from a server env var and is never in the app or this repo. Parsed transactions are cached on disk, and history is capped at 300 txs or 30 days, with a daily credit cap.
 - `server/pocketlink.py`: signed, short-lived link codes, shared by the bot and the API.
 - `server/pocketq.py`: the request queue the bot runs, so practice writes never race live trades.

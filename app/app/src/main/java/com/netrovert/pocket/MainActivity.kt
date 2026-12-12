@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
                         when (s) {
                             Screen.Welcome -> WelcomeScreen(vm) { vm.connect(this@MainActivity) }
                             Screen.Link -> LinkScreen(vm)
-                            Screen.Home -> { HomeScreen(vm, askNotify); WriteOffSheet(vm); AddTokenSheet(vm) }
+                            Screen.Home -> { HomeScreen(vm, askNotify); WriteOffSheet(vm); AddTokenSheet(vm); TokenSheet(vm); BagSheet(vm); BuySheet(vm) }
                         }
                     }
                 }

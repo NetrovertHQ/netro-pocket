@@ -325,14 +325,14 @@ fun LazyListScope.bags(vm: AppViewModel) = loadingOr(vm, skeleton = {}) { me ->
         }
     }
     if (me.positions.isEmpty()) item(key = "none") { Notice("No open bags", "Your open practice positions show up here, priced live by CoinGecko.") }
-    items(me.positions, key = { "p" + it.token }) { p -> PositionRow(p) { vm.startWriteOff(p) } }
+    items(me.positions, key = { "p" + it.key }) { p -> PositionRow(p, onClick = { vm.x.openBag(p) }) { vm.startWriteOff(p) } }
     if (me.unpriced > 0) item(key = "unp") { Text("${me.unpriced} bags have no CoinGecko price right now (often dead or very new tokens).", color = C.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp)) }
     item(key = "attr2") { Attribution("Live onchain prices by CoinGecko") }
 }
 
 @Composable
-fun PositionRow(p: Position, onWriteOff: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(16.dp)).background(C.card).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+fun PositionRow(p: Position, onClick: () -> Unit = {}, onWriteOff: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(16.dp)).background(C.card).clickable(onClick = onClick).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(38.dp).clip(RoundedCornerShape(50)).background(C.card2), contentAlignment = Alignment.Center) {
             Text(p.symbol.take(2).uppercase(), color = C.orange, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
@@ -342,7 +342,9 @@ fun PositionRow(p: Position, onWriteOff: () -> Unit) {
                 Text(p.symbol, color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weightIn(max = 140.dp))
                 Spacer(Modifier.width(6.dp)); Pill(p.chain)
             }
-            Text(if (p.price != null) "${Fmt.price(p.entryPx)} → ${Fmt.price(p.price)}" else "no CoinGecko price yet", color = C.muted, fontSize = 12.sp, maxLines = 1)
+            val exits = listOfNotNull(p.tp?.let { "TP +${it.toInt()}%" }, p.sl?.let { "SL −${it.toInt()}%" }).joinToString(" · ")
+            Text(if (p.price != null) "${Fmt.price(p.entryPx)} → ${Fmt.price(p.price)}" + (if (exits.isNotEmpty()) " · $exits" else "") else "no CoinGecko price yet",
+                color = C.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(if (p.value != null) Fmt.money(p.value) else Fmt.money(p.cost), color = if (p.value != null) C.text else C.muted, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
@@ -399,13 +401,19 @@ private fun LazyListScope.yourTokens(vm: AppViewModel) {
     } else {
         items(vm.watch, key = { "w" + it.mint }) { t ->
             val q = vm.quotes[t.mint]
-            Row(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(16.dp)).background(C.card).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val whyLine = vm.x.whyFor(t.mint, q?.change24)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card)
+                .clickable { vm.x.openToken(TokenRef(t.mint, t.symbol, q?.price, q?.change24, watched = true)) }) {
+            Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (t.mint in vm.x.devWatched) { Pill("dev watch", C.orange); Spacer(Modifier.width(8.dp)) }
                 Text(t.symbol.trimStart('$'), color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(Fmt.price(q?.price), color = C.text, fontWeight = FontWeight.SemiBold)
                     Text(if (q == null) "no price right now" else Fmt.pct(q.change24, 2), color = if (q == null) C.muted else C.pnl(q.change24), fontSize = 13.sp)
                 }
                 IconButton(onClick = { vm.removeToken(t.mint) }) { Icon(Icons.Filled.Close, "Remove ${t.symbol}", tint = C.muted) }
+            }
+            whyLine?.let { WhyLine(it) }
             }
         }
     }
@@ -610,8 +618,9 @@ fun LazyListScope.walletTab(vm: AppViewModel) {
         !w.hasActivity || w.tiles == null -> {
             if (w.syncing) item(key = "sync") { SyncCard(w) }
             item(key = "empty") { Notice("No trades yet", "We read your last ${w.windowDays} days and found no token swaps from this wallet. Make a swap with any Solana wallet or DEX and it shows up here.") }
+            holdingsItems(vm, emptySet())
         }
-        else -> walletData(w)
+        else -> walletData(vm, w)
     }
     item(key = "wattr") { Attribution("Prices by CoinGecko") }
 }
@@ -629,7 +638,14 @@ fun SyncCard(w: WalletData?) {
     }
 }
 
-private fun LazyListScope.walletData(w: WalletData) {
+private fun LazyListScope.holdingsItems(vm: AppViewModel, skip: Set<String>) {
+    val extra = vm.x.holdings.filter { it.tag != null && it.mint !in skip }
+    if (extra.isEmpty()) return
+    item(key = "hT") { SectionTitle("Stocks and real-world assets") }
+    items(extra, key = { "h" + it.mint }) { h -> HoldingRow(h) { vm.x.openToken(TokenRef(h.mint, h.symbol, h.price, h.change24, watched = vm.watch.any { it.mint == h.mint })) } }
+}
+
+private fun LazyListScope.walletData(vm: AppViewModel, w: WalletData) {
     val t = w.tiles!!
     if (w.syncing) item(key = "sync") { SyncCard(w) }
     item(key = "whero") {
@@ -646,6 +662,7 @@ private fun LazyListScope.walletData(w: WalletData) {
             }
         }
     }
+    if (vm.x.weekVisible(w.week)) item(key = "week") { WeekCard(vm, w.week!!) }
     item(key = "wt1") { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Tile("Win rate", t.winRate?.let { "$it%" } ?: "–", "${t.wins} of ${t.closed} closed", Modifier.weight(1f))
         Tile("Open bags", "${w.open.size}", Fmt.money(t.openValue), Modifier.weight(1f))
@@ -653,22 +670,37 @@ private fun LazyListScope.walletData(w: WalletData) {
     item(key = "wchart") { ChartCard(w.series) }
     if (w.best != null || w.worst != null) {
         item(key = "wbwT") { SectionTitle("Best and worst trade") }
-        item(key = "wbw") { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            w.best?.let { Tile("Best · ${it.symbol}", Fmt.pct(it.pct, 0), Fmt.money(it.pl, true), Modifier.weight(1f), C.green) } ?: Spacer(Modifier.weight(1f))
-            w.worst?.let { Tile("Worst · ${it.symbol}", Fmt.pct(it.pct, 0), Fmt.money(it.pl, true), Modifier.weight(1f), C.red) } ?: Spacer(Modifier.weight(1f))
-        } }
+        item(key = "wbw") {
+            val ctx = LocalContext.current
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    w.best?.let { b -> Tile("Best · ${b.symbol}", Fmt.pct(b.pct, 0), Fmt.money(b.pl, true), Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable { shareTrade(ctx, true, b.symbol, b.pct, b.pl) }, C.green) } ?: Spacer(Modifier.weight(1f))
+                    w.worst?.let { b -> Tile("Worst · ${b.symbol}", Fmt.pct(b.pct, 0), Fmt.money(b.pl, true), Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable { shareTrade(ctx, false, b.symbol, b.pct, b.pl) }, C.red) } ?: Spacer(Modifier.weight(1f))
+                }
+                Text("Tap a trade to share it as a card.", color = C.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+            }
+        }
     }
     item(key = "wbagsT") { SectionTitle("Open bags") }
     if (w.open.isEmpty()) item(key = "wnob") { Notice("No open bags", "Tokens you bought in this window and still hold show up here, priced live by CoinGecko.") }
-    items(w.open, key = { "w" + it.mint }) { b -> WalletBagRow(b) }
+    items(w.open, key = { "w" + it.mint }) { b ->
+        WalletBagRow(b, vm.x.tagFor(b.mint), vm.x.whyFor(b.mint, b.change24)) {
+            vm.x.openToken(TokenRef(b.mint, b.symbol, b.price, b.change24, watched = vm.watch.any { it.mint == b.mint }))
+        }
+    }
+    holdingsItems(vm, w.open.map { it.mint }.toSet())
     if (w.recent.isNotEmpty()) {
         item(key = "wrT") { SectionTitle("Recent swaps") }
         items(w.recent, key = { "r" + it.ts + it.symbol + it.side + it.usd }) { s ->
-            Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(C.card).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            val copyable = s.side == "buy" && s.mint.isNotBlank()
+            Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(C.card)
+                .clickable(enabled = copyable) { vm.x.openBuy(s.mint, s.symbol, "solana", s.usd, "Copied from your own buy of ${Fmt.money(s.usd)}.") }
+                .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Pill(s.side.uppercase(), if (s.side == "buy") C.green else C.red); Spacer(Modifier.width(10.dp))
                 Text(s.symbol, color = C.text, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(Fmt.money(s.usd), color = C.text, fontSize = 14.sp); Spacer(Modifier.width(10.dp))
                 Text(ago(s.ts), color = C.muted, fontSize = 12.sp)
+                if (copyable) { Spacer(Modifier.width(8.dp)); Text("Copy", color = C.orange, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
             }
         }
     }
@@ -699,19 +731,25 @@ fun ChartCard(series: List<Pair<String, Double>>) {
 }
 
 @Composable
-fun WalletBagRow(b: WBag) {
-    Row(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(16.dp)).background(C.card).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+fun WalletBagRow(b: WBag, tag: String? = null, why: String? = null, onClick: () -> Unit = {}) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card).clickable(onClick = onClick)) {
+    Row(Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(38.dp).clip(RoundedCornerShape(50)).background(C.card2), contentAlignment = Alignment.Center) {
             Text(b.symbol.take(2).uppercase(), color = C.orange, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(b.symbol, color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(b.symbol, color = C.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+                tag?.let { Spacer(Modifier.width(6.dp)); Pill(it, C.orange) }
+            }
             Text(if (b.price != null) "cost ${Fmt.money(b.cost)} · now ${Fmt.price(b.price)}" else "cost ${Fmt.money(b.cost)} · no CoinGecko price yet", color = C.muted, fontSize = 12.sp, maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(Fmt.money(b.value ?: b.cost), color = if (b.value != null) C.text else C.muted, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             Text(if (b.pct != null) Fmt.pct(b.pct) else "–", color = C.pnl(b.pct), fontSize = 13.sp)
         }
+    }
+    why?.let { WhyLine(it) }
     }
 }
