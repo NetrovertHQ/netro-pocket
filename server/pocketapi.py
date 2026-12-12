@@ -155,7 +155,7 @@ def tokens(mints):
         if meta.get("symbol") is None or price is None or not (price > 0): unknown.append(m); continue   # CoinGecko must know the token by its exact address
         out.append({"mint": m, "symbol": meta["symbol"], "name": meta.get("name") or "", "price": price,
                     "change_24h": None if not v or v[1] is None else round(v[1], 2),
-                    "image_url": pocketx.clean_image(meta.get("image"))})   # 1.4.2 logo (additive)
+                    "image_url": pocketx.logo_out(pocketx.clean_image(meta.get("image")))})   # 1.4.2 logo (additive)
     if not out and STATS["cg_errors"] > err0:
         return 503, {"error": "busy", "message": "Price data is resting. Try again in a moment."}
     return 200, {"tokens": out, "unknown": unknown, "updated": int(time.time()), "attribution": "Data by CoinGecko"}
@@ -245,6 +245,15 @@ class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 15  # slow clients can't hold a thread
 
+    def _logo(self, q):
+        """Public image proxy for token logos on hosts that refuse the app's User-Agent. Allowlisted hosts only."""
+        if LIM.hit(("ip", "logo", self._ip()), 240, 60): return self._json(429, {"error": "slow_down"})
+        st, ct, b = pocketx.fetch_logo((q.get("u") or [""])[0])
+        if st != 200: return self._json(st, {"error": "logo"})
+        self.send_response(200); self.send_header("Content-Type", ct)
+        self.send_header("Cache-Control", "public, max-age=86400"); self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
     def _json(self, code, obj, retry=None):
         b = json.dumps(obj, separators=(",", ":")).encode()
         self.send_response(code); self.send_header("Content-Type", "application/json")
@@ -287,6 +296,7 @@ class H(BaseHTTPRequestHandler):
                 "/pocket/api/wallet": "wallet", "/pocket/api/me": "me", "/pocket/api/tokens": "tokens",
                 "/pocket/api/chart": "chart", "/pocket/api/traders": "traders", "/pocket/api/trader": "trader", "/pocket/api/holdings": "holdings",
                 "/pocket/api/why": "why", "/pocket/api/devwatches": "devwatches"}.get(path)
+        if not rule and path == "/pocket/api/logo": return self._logo(parse_qs(urlparse(self.path).query))
         if not rule: return self._json(404, {"error": "not_found"})
         w = self._wallet() if rule in GET_SESSION else None
         if rule in GET_SESSION and not w: 
@@ -312,12 +322,12 @@ class H(BaseHTTPRequestHandler):
                 except Exception: pass
                 try:   # 1.4.2 logos (additive); wallet rows already carry "image", image_url is the cleaned copy
                     for r in out.get("open") or []:
-                        if isinstance(r, dict): r["image_url"] = pocketx.clean_image(r.get("image"))
+                        if isinstance(r, dict): r["image_url"] = pocketx.logo_out(pocketx.clean_image(r.get("image")))
                     miss = [r["mint"] for r in out.get("open") or [] if isinstance(r, dict) and r.get("mint") and not r.get("image_url")]
                     if miss:
                         got = pocketx.images(miss)
                         for r in out["open"]:
-                            if isinstance(r, dict) and not r.get("image_url"): r["image_url"] = got.get(r.get("mint"))
+                            if isinstance(r, dict) and not r.get("image_url"): r["image_url"] = pocketx.logo_out(got.get(r.get("mint")))
                 except Exception: pass
                 return self._json(200, out)
             if rule == "me": return self._json(*me(w))
@@ -328,7 +338,7 @@ class H(BaseHTTPRequestHandler):
             if rule == "chart":
                 st_c, cb = pocketx.chart(one("mint"), one("tf") or "1m")
                 if st_c == 200 and isinstance(cb, dict):   # 1.4.2: logo for the token sheet header (additive)
-                    cb = dict(cb); cb["image_url"] = pocketx.images([cb.get("mint") or one("mint")]).get(cb.get("mint") or one("mint"))
+                    cb = dict(cb); cb["image_url"] = pocketx.logo_out(pocketx.images([cb.get("mint") or one("mint")]).get(cb.get("mint") or one("mint")))
                 return self._json(st_c, cb)
             if rule == "traders": return self._json(*pocketx.traders(one("mint")))
             if rule == "trader":

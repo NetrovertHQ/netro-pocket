@@ -334,7 +334,53 @@ def add_images(rows, key="mint", net="solana", net_key=None, net_map=None):
             groups.setdefault(n, []).append(r)
         for n, rs in groups.items():
             got = images([r[key] for r in rs], n)
-            for r in rs: r["image_url"] = got.get(r[key])
+            for r in rs: r["image_url"] = logo_out(got.get(r[key]))
     except Exception as e:
         sys.stderr.write(f"pocketx images {type(e).__name__}\n")
     return rows
+
+
+# ---------- logo proxy ----------
+# assets.geckoterminal.com answers 403 to the app's default "okhttp" User-Agent, so those logos are served through Pocket instead.
+PROXY_HOSTS = ("assets.geckoterminal.com",)
+LOGO_BASE = (_env("POCKET_PUBLIC_API", "https://pocket.netroverthq.com/pocket/api")).rstrip("/")
+_LOGOS = {}                  # url -> (t, content_type, bytes)
+LOGO_TTL = 24 * 3600
+LOGO_MAX = 3_000_000
+
+
+def logo_out(u):
+    """URL the app should load: blocked-host logos go through /logo on our API, everything else unchanged."""
+    if not u: return u
+    try:
+        from urllib.parse import urlparse, quote
+        p = urlparse(u)
+        if p.hostname in PROXY_HOSTS:
+            return LOGO_BASE + "/logo?u=" + quote(u, safe="")
+    except Exception: pass
+    return u
+
+
+def fetch_logo(u):
+    """(status, content_type, bytes). Only https URLs on PROXY_HOSTS; cached a day in memory."""
+    from urllib.parse import urlparse
+    if not isinstance(u, str) or len(u) > 500 or not u.startswith("https://"): return 400, None, None
+    p = urlparse(u)
+    if p.hostname not in PROXY_HOSTS or p.username or p.port: return 400, None, None
+    with _LK: hit = _LOGOS.get(u)
+    if hit and time.time() - hit[0] < LOGO_TTL: return 200, hit[1], hit[2]
+    req = urllib.request.Request(u, headers={"user-agent": "netro-pocket/1.4", "accept": "image/*"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            ct = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
+            b = r.read(LOGO_MAX + 1)
+    except urllib.error.HTTPError as e:
+        return (404 if e.code == 404 else 502), None, None
+    except Exception:
+        return 502, None, None
+    if not ct.startswith("image/") or not b or len(b) > LOGO_MAX: return 502, None, None
+    with _LK:
+        _LOGOS[u] = (time.time(), ct, b)
+        if len(_LOGOS) > 1500:
+            for k in sorted(_LOGOS, key=lambda k: _LOGOS[k][0])[:500]: _LOGOS.pop(k, None)
+    return 200, ct, b
