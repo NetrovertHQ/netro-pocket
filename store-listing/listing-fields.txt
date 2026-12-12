@@ -1,0 +1,54 @@
+NETRO POCKET: dApp Store listing fields (paste-ready)
+
+App name (12/25):
+Netro Pocket
+
+Short description (41/50):
+your wallet's trades, live in your pocket
+
+Long description:
+Netro Pocket shows what your Solana wallet is really doing. Connect with one free signature and see your real PnL, win rate, open bags and best and worst trades, built from your own on-chain swaps and priced live by CoinGecko.
+
+What you get
+- Real PnL: total, realized and unrealized for the last 30 days, with a 7 or 30 day chart
+- Open bags with cost, live price and change
+- Your best and worst trade, plus recent swaps
+- A Market tab with BTC, SOL, ETH and BNB and the total crypto market cap
+- Optional big-move notifications when a bag jumps or drops
+- Light and dark themes
+- Optional link to your Netro Signal practice account (fake money) from Telegram
+
+Read-only by design. Netro Pocket never holds your keys, never signs transactions and never trades. The only thing you sign is the free sign-in message. No ads, no selling data and no analytics SDKs.
+
+Built for Solana Seeker. Works on any Android phone with a Solana wallet that supports Mobile Wallet Adapter. Prices and market data by CoinGecko.
+
+Package name:
+com.netrovert.pocket
+
+Category (if asked; the portal also assigns one at review):
+Finance / Tools (portfolio and wallet analytics)
+
+App website:
+https://pocket.netroverthq.com
+
+Terms of service:
+https://pocket.netroverthq.com/terms
+
+Privacy policy:
+https://pocket.netroverthq.com/privacy
+
+Support email:
+[EMAIL: your support address]
+
+Contact email:
+[EMAIL: your contact address]
+
+What's New (release 1.2.1):
+First release on the Solana dApp Store.
+- Real PnL, win rate, open bags and best and worst trades from your wallet's on-chain swaps, priced live by CoinGecko
+- Sign in with one free wallet signature, read-only
+- Light and dark themes, optional big-move notifications
+- More reliable first connect on all networks
+
+APK for the release upload (signed, arm64-v8a included):
+https://github.com/NetrovertHQ/netro-pocket/releases/download/v1.2.1/NetroPocket-1.2.1.apk

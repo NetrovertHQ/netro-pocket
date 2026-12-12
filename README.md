@@ -28,7 +28,7 @@ Pocket is read-only analytics. It never holds keys, never signs transactions and
 Prices and market data come from the **[CoinGecko API](https://www.coingecko.com/en/api?utm_source=netropocket&utm_medium=referral)**. Every data screen in the app shows "by CoinGecko" with the CoinGecko mark. The CoinGecko key lives only on our server and is never shipped in the APK.
 
 ## Install (judges)
-1. Download `NetroPocket-1.2.1.apk` (or the always-latest `NetroPocket.apk`) from the [latest release](../../releases/latest), or tap **Download for Android** on [pocket.netroverthq.com](https://pocket.netroverthq.com).
+1. Download the always-latest `NetroPocket.apk` from the [latest release](../../releases/latest), or tap **Download for Android** on [pocket.netroverthq.com](https://pocket.netroverthq.com).
 2. On your Seeker or any Android 8+ phone, open the file and allow installs from this source.
 3. You need a Solana wallet app with Mobile Wallet Adapter (Seeker's built-in wallet, Phantom or Solflare).
 4. Open Netro Pocket, tap the Seeker Connect button, approve the connection in your wallet, then approve the sign-in message. Your wallet tab fills in within a few seconds. Linking Netro Signal (Practice tab) is optional.
