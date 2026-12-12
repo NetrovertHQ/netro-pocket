@@ -61,6 +61,13 @@ POINTS = 60
 def fill(rows, step, n=POINTS, now=None):
     """rows = [[ts, o, h, l, c, v], ...] in any order. Returns n [ts, close] points on a fixed grid ending at the newest candle,
     gaps (intervals with no trades) carry the previous close forward. Leading gaps before the first candle take its open."""
+    return [[p[0], p[4]] for p in fill_ohlc(rows, step, n, now)]
+
+
+def fill_ohlc(rows, step, n=POINTS, now=None):
+    """1.4.1: same grid and gap rules as fill(), returning n [ts, open, high, low, close] candles.
+    A gap (interval with no trades) is a flat candle: open = high = low = close = the previous close.
+    Leading gaps before the first candle are flat at its open. A candle whose own open/high/low is missing falls back to its close."""
     rows = sorted((r for r in rows if r and len(r) >= 5 and _f(r[4]) is not None), key=lambda r: r[0])
     if not rows: return []
     last = int(rows[-1][0]); start = last - (n - 1) * step
@@ -72,8 +79,12 @@ def fill(rows, step, n=POINTS, now=None):
     for i in range(n):
         t = start + i * step
         r = by.get(t // step * step)
-        if r is not None: prev = _f(r[4])
-        out.append([t, prev])
+        if r is None:
+            out.append([t, prev, prev, prev, prev]); continue
+        c = _f(r[4]); o = _f(r[1]); h = _f(r[2]); l = _f(r[3])
+        o = c if o is None else o; h = c if h is None else h; l = c if l is None else l
+        out.append([t, o, max(h, o, c), min(l, o, c), c])
+        prev = c
     return out
 
 
@@ -85,13 +96,14 @@ def chart(mint, tf):
     if hit: return 200, hit
     st, d = cg(f"/onchain/networks/solana/tokens/{mint}/ohlcv/{frame}",
                {"aggregate": str(agg), "limit": str(POINTS + 10), "currency": "usd", "include_empty_intervals": "true"})
-    if st == 404: return 200, _put("chart", (mint, tf), {"mint": mint, "tf": tf, "step": step, "points": [], "empty": True, "attribution": "Data by CoinGecko"})
+    if st == 404: return 200, _put("chart", (mint, tf), {"mint": mint, "tf": tf, "step": step, "points": [], "candles": [], "empty": True, "attribution": "Data by CoinGecko"})
     if st != 200 or not d: return 503, {"error": "busy", "message": "Chart data is resting. Try again in a moment."}
     rows = ((d.get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
-    pts = fill(rows, step)
+    candles = fill_ohlc(rows, step)
+    pts = [[p[0], p[4]] for p in candles]   # unchanged [ts, close] points, so 1.4.0 keeps working
     ch = None
     if len(pts) >= 2 and pts[0][1] and pts[-1][1]: ch = round((pts[-1][1] / pts[0][1] - 1) * 100, 2)
-    out = {"mint": mint, "tf": tf, "step": step, "points": pts, "change_pct": ch, "empty": not pts, "updated": int(time.time()), "attribution": "Data by CoinGecko"}
+    out = {"mint": mint, "tf": tf, "step": step, "points": pts, "candles": candles, "change_pct": ch, "empty": not pts, "updated": int(time.time()), "attribution": "Data by CoinGecko"}
     return 200, _put("chart", (mint, tf), out)
 
 
