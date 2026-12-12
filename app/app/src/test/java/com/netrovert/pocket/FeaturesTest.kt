@@ -38,4 +38,16 @@ class FeaturesTest {
         assertEquals("Volume is 5x normal.", usefulWhy(" Volume is 5x normal. "))
     }
     @Test fun usdPrefill() { assertEquals("25", usdText(25.0)); assertEquals("100", usdText(99.6)); assertEquals("2.5", usdText(2.5)) }
+    @Test fun closeOnlyPointsBecomeCandles() {
+        val c = parseChart(JSONObject("""{"points":[[100,1.0],[130,1.5],[160,1.5],[190,1.2]],"change_pct":20,"empty":false}""")).candles
+        assertEquals(4, c.size)
+        assertTrue(c[0].flat)
+        assertEquals(Candle(130, 1.0, 1.5, 1.0, 1.5), c[1]); assertTrue(c[1].up)
+        assertTrue(c[2].flat)
+        assertEquals(Candle(190, 1.5, 1.5, 1.2, 1.2), c[3]); assertFalse(c[3].up)
+    }
+    @Test fun ohlcCandlesUsedWhenServerSendsThem() {
+        val c = parseChart(JSONObject("""{"points":[[100,1.0]],"candles":[[100,1.0,1.4,0.9,1.2],[130,1.2,1.2,1.2,1.2]]}""")).candles
+        assertEquals(Candle(100, 1.0, 1.4, 0.9, 1.2), c[0]); assertTrue(c[1].flat)
+    }
 }

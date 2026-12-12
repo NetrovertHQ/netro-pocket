@@ -44,20 +44,37 @@ fun WhyLine(line: String) {
         modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
 }
 
+/** 1.4.1 candlesticks on one Compose Canvas: green up, red down, thin wicks, flat ticks for filled empty intervals. */
 @Composable
-fun PriceLine(v: List<Double>, modifier: Modifier) {
-    val lo = v.min(); val hi = v.max(); val span = (hi - lo).takeIf { it > 0 } ?: (hi.takeIf { it > 0 } ?: 1.0)
-    val col = C.pnl(v.last() - v.first())
+fun CandleChart(v: List<Candle>, modifier: Modifier) {
+    val up = C.green; val down = C.red; val flatCol = C.muted
     Canvas(modifier) {
+        if (v.isEmpty()) return@Canvas
+        val lo = v.minOf { it.low }; val hi = v.maxOf { it.high }
+        val span = (hi - lo).takeIf { it > 0 } ?: (hi.takeIf { it > 0 }?.times(0.01) ?: 1.0)
         val pad = 6f
         val y = { x: Double -> (pad + (size.height - 2 * pad) * (1 - (x - lo) / span)).toFloat() }
-        val p = Path(); v.forEachIndexed { i, x -> val px = size.width * i / (v.size - 1); if (i == 0) p.moveTo(px, y(x)) else p.lineTo(px, y(x)) }
-        drawPath(p, col, style = Stroke(width = 4f, cap = StrokeCap.Round))
-        drawCircle(col, 6f, Offset(size.width, y(v.last())))
+        val slot = size.width / v.size
+        val bodyW = (slot * 0.62f).coerceAtLeast(1.5f)
+        val wickW = 1.dp.toPx().coerceAtMost(bodyW / 2f)
+        val tickW = 1.5.dp.toPx()
+        v.forEachIndexed { i, c ->
+            val cx = slot * i + slot / 2f
+            if (c.flat) {
+                val yy = y(c.close)
+                drawLine(flatCol, Offset(cx - bodyW / 2f, yy), Offset(cx + bodyW / 2f, yy), strokeWidth = tickW)
+            } else {
+                val col = if (c.up) up else down
+                drawLine(col, Offset(cx, y(c.high)), Offset(cx, y(c.low)), strokeWidth = wickW)
+                val top = y(maxOf(c.open, c.close)); val bot = y(minOf(c.open, c.close))
+                val h = (bot - top).coerceAtLeast(1.dp.toPx())
+                drawRect(col, Offset(cx - bodyW / 2f, top), androidx.compose.ui.geometry.Size(bodyW, h))
+            }
+        }
     }
 }
 
-/** Light chart preview: one Canvas line, 30s / 1m / 5m / 15m. No chart library. */
+/** Light chart preview: candlesticks on one Canvas, 30s / 1m / 5m / 15m. No chart library. */
 @Composable
 fun PriceChart(x: Extras, mint: String) {
     val tf = x.chartTf
@@ -72,7 +89,7 @@ fun PriceChart(x: Extras, mint: String) {
         Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
             when {
-                d != null && d.points.size >= 2 -> PriceLine(d.points.map { it.second }, Modifier.fillMaxSize())
+                d != null && d.candles.size >= 2 -> CandleChart(d.candles, Modifier.fillMaxSize())
                 d != null -> Text("No trades in this window yet.", color = C.muted, fontSize = 13.sp)
                 err != null -> Text(err, color = C.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
                 else -> Skel(h = 120.dp, radius = 12.dp)

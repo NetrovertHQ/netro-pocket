@@ -21,7 +21,11 @@ import java.io.File
 import java.io.FileOutputStream
 
 // ======================= 1.4.0 models =======================
-data class ChartData(val points: List<Pair<Long, Double>>, val changePct: Double?, val empty: Boolean, val at: Long = System.currentTimeMillis())
+data class ChartData(val points: List<Pair<Long, Double>>, val changePct: Double?, val empty: Boolean, val at: Long = System.currentTimeMillis(), val candles: List<Candle> = emptyList())/** 1.4.1: one candle. [flat] = an empty interval the server filled (open = high = low = close), drawn as a thin tick. */
+data class Candle(val ts: Long, val open: Double, val high: Double, val low: Double, val close: Double) {
+    val flat get() = open == high && high == low && low == close
+    val up get() = close >= open
+}
 data class TopTrader(val address: String, val realized: Double?, val unrealized: Double?, val buys: Int, val sells: Int,
                      val boughtUsd: Double?, val soldUsd: Double?, val likelyBot: Boolean)
 data class TradersData(val available: Boolean, val traders: List<TopTrader>, val at: Long = System.currentTimeMillis())
@@ -39,10 +43,31 @@ private fun JSONObject.n(k: String): Double? = if (!has(k) || isNull(k)) null el
 private fun JSONArray?.list(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 private fun JSONObject.s(k: String): String? = if (!has(k) || isNull(k)) null else optString(k).takeIf { it.isNotBlank() }
 
+/**
+ * 1.4.1 candles. Uses "candles" ([ts, open, high, low, close]) when the server sends them. The live 1.4.0 server only sends
+ * "points" ([ts, close]), so each close becomes a candle from the previous close (open = previous close, high/low = the two),
+ * and an unchanged close becomes a flat candle.
+ */
+fun parseCandles(j: JSONObject): List<Candle> {
+    val c = j.optJSONArray("candles")
+    if (c != null && c.length() > 0) return (0 until c.length()).mapNotNull { i ->
+        c.optJSONArray(i)?.takeIf { it.length() >= 5 }?.let { p ->
+            val v = (1..4).map { p.optDouble(it) }
+            if (v.any { it.isNaN() }) null else Candle(p.optLong(0), v[0], maxOf(v[1], v[0], v[3]), minOf(v[2], v[0], v[3]), v[3])
+        }
+    }
+    val pts = j.optJSONArray("points").let { a -> if (a == null) emptyList() else (0 until a.length()).mapNotNull { i ->
+        a.optJSONArray(i)?.let { p -> val v = p.optDouble(1); if (v.isNaN()) null else p.optLong(0) to v } } }
+    return pts.mapIndexed { i, (t, close) ->
+        val open = if (i == 0) close else pts[i - 1].second
+        Candle(t, open, maxOf(open, close), minOf(open, close), close)
+    }
+}
+
 fun parseChart(j: JSONObject) = ChartData(
     j.optJSONArray("points").let { a -> if (a == null) emptyList() else (0 until a.length()).mapNotNull { i ->
         a.optJSONArray(i)?.let { p -> val v = p.optDouble(1); if (v.isNaN()) null else p.optLong(0) to v } } },
-    j.n("change_pct"), j.optBoolean("empty"))
+    j.n("change_pct"), j.optBoolean("empty"), candles = parseCandles(j))
 
 fun parseTraders(j: JSONObject) = TradersData(j.optBoolean("available"), j.optJSONArray("traders").list().map {
     TopTrader(it.optString("address"), it.n("realized"), it.n("unrealized"), it.optInt("buys"), it.optInt("sells"), it.n("bought_usd"), it.n("sold_usd"), it.optBoolean("likely_bot"))
