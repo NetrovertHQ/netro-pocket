@@ -11,8 +11,8 @@ android {
         applicationId = "com.netrovert.pocket"
         minSdk = 26
         targetSdk = 35   // same as the 1.2.x builds on the dApp Store; compileSdk stays on the template's 37
-        versionCode = 10
-        versionName = "1.4.1"
+        versionCode = 11
+        versionName = "1.4.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

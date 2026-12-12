@@ -333,9 +333,7 @@ fun LazyListScope.bags(vm: AppViewModel) = loadingOr(vm, skeleton = {}) { me ->
 @Composable
 fun PositionRow(p: Position, onClick: () -> Unit = {}, onWriteOff: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(16.dp)).background(C.card).clickable(onClick = onClick).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(38.dp).clip(RoundedCornerShape(50)).background(C.card2), contentAlignment = Alignment.Center) {
-            Text(p.symbol.take(2).uppercase(), color = C.orange, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        }
+        TokenLogo(p.symbol, p.imageUrl)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -734,9 +732,7 @@ fun ChartCard(series: List<Pair<String, Double>>) {
 fun WalletBagRow(b: WBag, tag: String? = null, why: String? = null, onClick: () -> Unit = {}) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card).clickable(onClick = onClick)) {
     Row(Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(38.dp).clip(RoundedCornerShape(50)).background(C.card2), contentAlignment = Alignment.Center) {
-            Text(b.symbol.take(2).uppercase(), color = C.orange, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        }
+        TokenLogo(b.symbol, b.imageUrl)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

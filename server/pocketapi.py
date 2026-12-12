@@ -154,7 +154,8 @@ def tokens(mints):
         price = v[0] if v else meta.get("price")
         if meta.get("symbol") is None or price is None or not (price > 0): unknown.append(m); continue   # CoinGecko must know the token by its exact address
         out.append({"mint": m, "symbol": meta["symbol"], "name": meta.get("name") or "", "price": price,
-                    "change_24h": None if not v or v[1] is None else round(v[1], 2)})
+                    "change_24h": None if not v or v[1] is None else round(v[1], 2),
+                    "image_url": pocketx.clean_image(meta.get("image"))})   # 1.4.2 logo (additive)
     if not out and STATS["cg_errors"] > err0:
         return 503, {"error": "busy", "message": "Price data is resting. Try again in a moment."}
     return 200, {"tokens": out, "unknown": unknown, "updated": int(time.time()), "attribution": "Data by CoinGecko"}
@@ -172,6 +173,7 @@ def me(wallet):
         for k in ("tiles", "series", "alerts_work", "best_worst", "tips", "enough"): out[k] = d.get(k)
         u = dashboard.user(chat) or {}
         rows = positions(u)
+        pocketx.add_images(rows, "token", net_key="chain_id", net_map=NET)   # 1.4.2 logos (additive)
         out["positions"] = rows
         pr = [r for r in rows if r.get("price") is not None]
         out["open_value"] = round(sum(r["value"] for r in pr), 2); out["open_pnl"] = round(sum(r["pnl"] for r in pr), 2)
@@ -308,19 +310,37 @@ class H(BaseHTTPRequestHandler):
                 out["linked"] = bool(chat_for(w))
                 try: _wallet_changes(out)
                 except Exception: pass
+                try:   # 1.4.2 logos (additive); wallet rows already carry "image", image_url is the cleaned copy
+                    for r in out.get("open") or []:
+                        if isinstance(r, dict): r["image_url"] = pocketx.clean_image(r.get("image"))
+                    miss = [r["mint"] for r in out.get("open") or [] if isinstance(r, dict) and r.get("mint") and not r.get("image_url")]
+                    if miss:
+                        got = pocketx.images(miss)
+                        for r in out["open"]:
+                            if isinstance(r, dict) and not r.get("image_url"): r["image_url"] = got.get(r.get("mint"))
+                except Exception: pass
                 return self._json(200, out)
             if rule == "me": return self._json(*me(w))
             if rule == "tokens":
                 raw = (q.get("mints") or [""])[0]
                 return self._json(*tokens([x for x in raw.split(",") if x][:MAX_WATCH + 1]))
             one = lambda k: (q.get(k) or [""])[0]
-            if rule == "chart": return self._json(*pocketx.chart(one("mint"), one("tf") or "1m"))
+            if rule == "chart":
+                st_c, cb = pocketx.chart(one("mint"), one("tf") or "1m")
+                if st_c == 200 and isinstance(cb, dict):   # 1.4.2: logo for the token sheet header (additive)
+                    cb = dict(cb); cb["image_url"] = pocketx.images([cb.get("mint") or one("mint")]).get(cb.get("mint") or one("mint"))
+                return self._json(st_c, cb)
             if rule == "traders": return self._json(*pocketx.traders(one("mint")))
             if rule == "trader":
                 # QuickNode fallback only within the shared daily credit cap, and at most 10 fresh trader reads per wallet per hour
                 allow = LIM.hit(("w", "trader_chain", w), 10, 3600) == 0
                 return self._json(*pocketx.trader(one("address"), one("mint") or None, walletpnl, _cg_simple, allow_chain=allow))
-            if rule == "holdings": return self._json(*pocketx.holdings(w))
+            if rule == "holdings":
+                st_h, hb = pocketx.holdings(w)
+                if st_h == 200 and isinstance(hb, dict):
+                    hb = dict(hb); hb["holdings"] = [dict(r) for r in hb.get("holdings") or []]
+                    pocketx.add_images(hb["holdings"])   # 1.4.2 logos (additive), cached copies stay untouched
+                return self._json(st_h, hb)
             if rule == "why": return self._json(*pocketx.why(one("mint")))
             if rule == "devwatches":
                 if not chat_for(w): return self._json(200, {"linked": False, "mints": []})

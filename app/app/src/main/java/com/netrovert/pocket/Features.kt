@@ -33,7 +33,7 @@ data class TTrade(val side: String, val mint: String, val symbol: String, val qt
 data class TraderView(val address: String, val source: String, val syncing: Boolean, val buys: List<TTrade>, val notable: List<TTrade>,
                       val focus: List<TTrade>, val message: String?)
 data class Holding(val mint: String, val symbol: String, val name: String, val qty: Double, val price: Double?, val value: Double?,
-                   val change24: Double?, val tag: String?)
+                   val change24: Double?, val tag: String?, val imageUrl: String? = null)
 data class WeekTrade(val symbol: String, val pl: Double, val pct: Double?)
 /** Weekly snapshot. pct = realized profit from sells in the last 7 days / what those sold tokens cost (average cost). */
 data class Week(val from: Long, val realized: Double, val cost: Double, val pct: Double?, val closes: Int, val best: WeekTrade?,
@@ -80,7 +80,7 @@ fun parseTrader(j: JSONObject) = TraderView(j.optString("address"), j.optString(
     trades(j.optJSONArray("notable")), trades(j.optJSONArray("focus")), j.s("message"))
 
 fun parseHoldings(j: JSONObject) = j.optJSONArray("holdings").list().map {
-    Holding(it.optString("mint"), it.s("symbol") ?: "?", it.optString("name"), it.n("qty") ?: 0.0, it.n("price"), it.n("value"), it.n("change_24h"), it.s("tag"))
+    Holding(it.optString("mint"), it.s("symbol") ?: "?", it.optString("name"), it.n("qty") ?: 0.0, it.n("price"), it.n("value"), it.n("change_24h"), it.s("tag"), logoUrl(it))
 }
 
 fun parseWeek(o: JSONObject?): Week? {

@@ -282,3 +282,59 @@ def why(mint):
     if line and line.lower().startswith("what stands out:"): line = line[len("what stands out:"):].strip()
     if line: line = line[0].upper() + line[1:]
     return 200, _put("why", mint, {"mint": mint, "line": line, "attribution": "From market data by CoinGecko, not news"})
+
+
+# ---------- 1.4.2 token logos ----------
+IMG_TTL = 24 * 3600          # a found logo is kept a day
+IMG_MISS_TTL = 3600          # "no logo" is retried after an hour
+_PLACEHOLDER = re.compile(r"missing|placeholder", re.I)
+
+
+def clean_image(u):
+    """https URL of a real logo, or None for missing/placeholder images (CoinGecko uses .../missing.png)."""
+    if not isinstance(u, str) or not u.startswith("https://"): return None
+    path = u.split("?", 1)[0]
+    return None if _PLACEHOLDER.search(path.rsplit("/", 1)[-1]) or "/missing." in path else u
+
+
+def images(mints, net="solana"):
+    """{mint: image_url or None}, cached per (network, mint). One CoinGecko onchain multi-token call per 30 uncached mints."""
+    out = {}; need = []; now = time.time()
+    for m in dict.fromkeys(m for m in mints if isinstance(m, str) and m):
+        with _LK: hit = _C.get(("img", (net, m.lower())))
+        if hit and now - hit[0] < (IMG_TTL if hit[1] else IMG_MISS_TTL): out[m] = hit[1]
+        else: need.append(m)
+    for i in range(0, len(need), 30):
+        chunk = need[i:i + 30]
+        st, d = cg(f"/onchain/networks/{net}/tokens/multi/{','.join(chunk)}")
+        if st != 200 or not isinstance(d, dict):
+            for m in chunk: out.setdefault(m, None)   # temporary failure: not cached, retried next time
+            continue
+        got = {}
+        for r in d.get("data") or []:
+            a = r.get("attributes") or {}
+            if isinstance(a.get("address"), str): got[a["address"].lower()] = clean_image(a.get("image_url"))
+        for m in chunk:
+            v = got.get(m.lower())
+            _put("img", (net, m.lower()), v)
+            out[m] = v
+    return out
+
+
+def add_images(rows, key="mint", net="solana", net_key=None, net_map=None):
+    """Adds image_url to each row in place (additive). net_key/net_map: per-row chain for multi-chain practice bags."""
+    try:
+        groups = {}
+        for r in rows or []:
+            if not isinstance(r, dict) or not r.get(key): continue
+            n = net
+            if net_key:
+                n = (net_map or {}).get(str(r.get(net_key) or "").lower())
+                if not n: r["image_url"] = None; continue
+            groups.setdefault(n, []).append(r)
+        for n, rs in groups.items():
+            got = images([r[key] for r in rs], n)
+            for r in rs: r["image_url"] = got.get(r[key])
+    except Exception as e:
+        sys.stderr.write(f"pocketx images {type(e).__name__}\n")
+    return rows

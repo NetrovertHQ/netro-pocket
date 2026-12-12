@@ -392,9 +392,7 @@ fun shareTrade(ctx: android.content.Context, best: Boolean, symbol: String, pct:
 @Composable
 fun HoldingRow(h: Holding, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(16.dp)).background(C.card).clickable(onClick = onClick).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(38.dp).clip(RoundedCornerShape(50)).background(C.card2), contentAlignment = Alignment.Center) {
-            Text(h.symbol.take(2).uppercase(), color = C.orange, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        }
+        TokenLogo(h.symbol, h.imageUrl)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -9,7 +9,8 @@ data class AlertRow(val label: String, val n: Int, val winRate: Int?, val avgPct
 data class Trade(val symbol: String, val pct: Double, val pl: Double)
 data class Position(val token: String, val symbol: String, val chain: String, val cost: Double, val qty: Double,
                     val entryPx: Double?, val price: Double?, val change24: Double?, val value: Double?, val pnl: Double?, val pct: Double?,
-                    val key: String = token, val chainId: String = "", val tp: Double? = null, val sl: Double? = null)
+                    val key: String = token, val chainId: String = "", val tp: Double? = null, val sl: Double? = null,
+                    val imageUrl: String? = null)
 data class Me(val hasAccount: Boolean, val name: String, val empty: String, val generated: Long, val tiles: Tiles?,
               val series: List<Pair<String, Double>>, val alerts: List<AlertRow>, val alertsEnough: Boolean,
               val best: Trade?, val worst: Trade?, val tips: List<String>, val positions: List<Position>,
@@ -31,7 +32,8 @@ fun parseMe(j: JSONObject): Me {
     val pos = j.optJSONArray("positions").objs().map {
         Position(it.optString("token"), it.optString("symbol", "?"), it.optString("chain"), it.d("cost") ?: 0.0, it.d("qty") ?: 0.0,
             it.d("entry_px"), it.d("price"), it.d("change_24h"), it.d("value"), it.d("pnl"), it.d("pct"),
-            it.optString("key").ifBlank { it.optString("token") }, it.optString("chain_id"), it.d("tp"), it.d("sl"))
+            it.optString("key").ifBlank { it.optString("token") }, it.optString("chain_id"), it.d("tp"), it.d("sl"),
+            logoUrl(it))
     }.sortedWith(compareBy<Position> { it.price == null }.thenByDescending { it.value ?: it.cost })
     return Me(j.optBoolean("has_account"), j.optString("name"), j.optString("empty"), j.optLong("generated"), tiles,
         j.optJSONArray("series").objs().map { it.optString("day") to (it.d("cum") ?: 0.0) },
@@ -70,7 +72,7 @@ object Fmt {
 data class WTiles(val realized: Double, val unrealized: Double, val total: Double, val winRate: Int?, val wins: Int, val closed: Int,
                   val swaps: Int, val volume: Double, val openValue: Double)
 data class WBag(val mint: String, val symbol: String, val qty: Double, val cost: Double, val price: Double?, val value: Double?, val pnl: Double?, val pct: Double?,
-                val change24: Double? = null)
+                val change24: Double? = null, val imageUrl: String? = null)
 data class WTrade(val symbol: String, val pl: Double, val pct: Double)
 data class WSwap(val symbol: String, val side: String, val usd: Double, val ts: Long, val mint: String = "")
 data class WalletData(val wallet: String, val hasActivity: Boolean, val firstSync: Boolean, val scanned: Int, val windowDays: Int, val maxTxs: Int,
@@ -88,7 +90,7 @@ fun parseWallet(j: JSONObject): WalletData {
             it.optInt("wins"), it.optInt("closed"), it.optInt("swaps"), it.optDouble("volume", 0.0), it.optDouble("open_value", 0.0)) },
         j.optJSONArray("series").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it).let { o -> o.optString("day") to o.optDouble("cum", 0.0) } } },
         j.optJSONArray("open").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it).let { o ->
-            WBag(o.optString("mint"), o.optString("symbol", "?"), o.optDouble("qty", 0.0), o.optDouble("cost", 0.0), dn(o, "price"), dn(o, "value"), dn(o, "pnl"), dn(o, "pct"), dn(o, "change_24h")) } } },
+            WBag(o.optString("mint"), o.optString("symbol", "?"), o.optDouble("qty", 0.0), o.optDouble("cost", 0.0), dn(o, "price"), dn(o, "value"), dn(o, "pnl"), dn(o, "pct"), dn(o, "change_24h"), logoUrl(o)) } } },
         tr(j.optJSONObject("best")), tr(j.optJSONObject("worst")),
         j.optJSONArray("recent").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it).let { o -> WSwap(o.optString("symbol"), o.optString("side"), o.optDouble("usd", 0.0), o.optLong("ts"), o.optString("mint")) } } },
         sy.optBoolean("running"), sy.optInt("done"), sy.optInt("total"), sy.optString("error").ifBlank { null }.takeIf { it != "null" },
@@ -136,4 +138,11 @@ object Watch {
         }
         return Round(alerts, next)
     }
+}
+
+/** 1.4.2: the token logo URL from the server (image_url, or the older wallet "image"), https only, placeholders ignored. */
+fun logoUrl(o: JSONObject): String? {
+    val u = listOf("image_url", "image").mapNotNull { k -> if (o.has(k) && !o.isNull(k)) o.optString(k).takeIf { it.startsWith("https://") } else null }.firstOrNull() ?: return null
+    val file = u.substringBefore('?').substringAfterLast('/')
+    return if (file.contains("missing", true) || file.contains("placeholder", true)) null else u
 }
