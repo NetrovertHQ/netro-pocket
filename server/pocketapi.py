@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("POCKET_DATA", os.path.join(HERE, "data"))
 sys.path.insert(0, HERE); sys.path.append(BOT_DIR)
 import dashboard, pocketlink, pocketq, walletpnl  # dashboard.py is the bot's read-only stats builder
+import pocketx  # 1.4.0: chart, top traders, trader trades, holdings, why it moved (read-only CoinGecko)
 import pocketauth
 
 CG = "https://pro-api.coingecko.com/api/v3"
@@ -93,7 +94,7 @@ def positions(u):
         try: qty = float(p.get("qty") or 0); cost = float(p.get("cost") or 0)
         except Exception: continue
         if qty <= 0: continue
-        rows.append({"token": tok, "symbol": p.get("symbol") or "?", "chain": CHAIN_LABEL.get(net, str(p.get("chain") or "?").title()),
+        rows.append({"token": tok, "key": str(key), "chain_id": str(p.get("chain") or ""), "symbol": p.get("symbol") or "?", "chain": CHAIN_LABEL.get(net, str(p.get("chain") or "?").title()),
                      "net": net, "qty": qty, "cost": round(cost, 2), "entry_px": cost / qty if qty else None,
                      "opened_ts": p.get("ts"), "tp": p.get("tp"), "sl": p.get("sl")})
     rows.sort(key=lambda r: -r["cost"])
@@ -181,12 +182,14 @@ def me(wallet):
 
 
 # ---------- bag actions: go through the bot process (pocketq), never written here ----------
-def bag_action(wallet, token, action):
+def bag_action(wallet, token, action, need_held=True):
     chat = chat_for(wallet)
     if not chat: return 409, {"error": "not_linked", "message": "Link your Telegram first."}
-    u = dashboard.user(chat) or {}   # chat comes only from the server-side link table for THIS session's wallet, never from the request
-    if not isinstance(token, str) or len(token) > 120 or token not in (u.get("positions") or {}):
-        return 404, {"error": "not_held", "message": "You don't hold that one anymore. Pull to refresh."}
+    if not isinstance(token, str) or len(token) > 120: return 400, {"error": "bad_request", "message": "That token address doesn't look right."}
+    if need_held:
+        u = dashboard.user(chat) or {}   # chat comes only from the server-side link table for THIS session's wallet, never from the request
+        if token not in (u.get("positions") or {}):
+            return 404, {"error": "not_held", "message": "You don't hold that one anymore. Pull to refresh."}
     rid = secrets.token_hex(12); ts = int(time.time())
     q = pocketq.QDIR; os.makedirs(q, exist_ok=True)
     req = {"id": rid, "chat": int(chat), "token": token, "action": action, "ts": ts, "sig": pocketq.sig(rid, chat, token, action, ts)}
@@ -201,7 +204,7 @@ def bag_action(wallet, token, action):
             finally:
                 try: os.remove(res)
                 except OSError: pass
-            if action == "writeoff": ME.pop(chat, None)
+            if action != "check" and not action.startswith(("dw:", "buyprev")): ME.pop(chat, None)
             return 200, out
         time.sleep(0.25)
     return 504, {"error": "busy", "message": "The bot is busy right now. Try again in a minute."}
@@ -213,7 +216,26 @@ RULES = {
     "health": (60, None, 60), "challenge": (15, None, 60), "market": (30, None, 60), "tokens": (60, 30, 60), "wallet": (60, 30, 60), "me": (60, 30, 60),
     "auth": (20, 10, 60), "refresh": (20, 12, 60), "signout": (20, 12, 60), "link": (12, 5, 600), "check": (20, 12, 60),
     "writeoff": (10, 5, 60), "unlink": (10, 6, 600),
+    # 1.4.0 (all additive; 1.2.x and 1.3.x apps never call these)
+    "chart": (120, 80, 60), "traders": (40, 25, 60), "trader": (30, 15, 60), "holdings": (40, 20, 60), "why": (40, 25, 60), "devwatches": (30, 20, 60),
+    "sell": (12, 6, 60), "tpsl": (20, 12, 60), "buy": (10, 6, 60), "confirm": (12, 8, 60), "devwatch": (12, 6, 60),
 }
+GET_SESSION = ("wallet", "me", "tokens", "chart", "traders", "trader", "holdings", "why", "devwatches")
+SELL_PCTS = (25, 50, 100)
+
+
+def _cg_simple(path, params=None): return cg(path, params)
+
+
+def _wallet_changes(out):
+    """1.4.0: add change_24h to open wallet bags (shared 60 s price cache) so the app can show a one-line why it moved past a threshold."""
+    rows = out.get("open") or []
+    if not rows: return out
+    px = prices("solana", [r["mint"] for r in rows if r.get("mint")])
+    for r in rows:
+        v = px.get(str(r.get("mint", "")).lower())
+        r["change_24h"] = None if not v or v[1] is None else round(v[1], 2)
+    return out
 
 
 class H(BaseHTTPRequestHandler):
@@ -260,14 +282,17 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         rule = {"/pocket/api/health": "health", "/pocket/api/challenge": "challenge", "/pocket/api/market": "market",
-                "/pocket/api/wallet": "wallet", "/pocket/api/me": "me", "/pocket/api/tokens": "tokens"}.get(path)
+                "/pocket/api/wallet": "wallet", "/pocket/api/me": "me", "/pocket/api/tokens": "tokens",
+                "/pocket/api/chart": "chart", "/pocket/api/traders": "traders", "/pocket/api/trader": "trader", "/pocket/api/holdings": "holdings",
+                "/pocket/api/why": "why", "/pocket/api/devwatches": "devwatches"}.get(path)
         if not rule: return self._json(404, {"error": "not_found"})
-        w = self._wallet() if rule in ("wallet", "me", "tokens") else None
-        if rule in ("wallet", "me", "tokens") and not w: 
+        w = self._wallet() if rule in GET_SESSION else None
+        if rule in GET_SESSION and not w: 
             if self._limit(rule): return
             return self._json(401, {"error": "signed_out", "message": "Please sign in again."})
         q = parse_qs(urlparse(self.path).query); force = q.get("refresh") == ["1"]
         extra = [(("w", "wallet_refresh", w), 4, 600), (("ip", "wallet_refresh", self._ip()), 20, 600)] if (rule == "wallet" and force) else []
+        if rule == "trader": extra.append((("w", "trader_h", w or ""), 60, 3600))
         if rule != "health" and self._limit(rule, w, extra): return
         if rule == "health" and self._limit(rule): return
         try:
@@ -281,18 +306,35 @@ class H(BaseHTTPRequestHandler):
                 out = dict(walletpnl.build(w, cg)) if c.get("scanned_ts") else {"wallet": w, "has_activity": False, "scanned": 0, "first_sync": True}
                 out["sync"] = {"running": bool(st.get("running")), "done": st.get("done", 0), "total": st.get("total", 0), "error": st.get("error")}
                 out["linked"] = bool(chat_for(w))
+                try: _wallet_changes(out)
+                except Exception: pass
                 return self._json(200, out)
             if rule == "me": return self._json(*me(w))
             if rule == "tokens":
                 raw = (q.get("mints") or [""])[0]
                 return self._json(*tokens([x for x in raw.split(",") if x][:MAX_WATCH + 1]))
+            one = lambda k: (q.get(k) or [""])[0]
+            if rule == "chart": return self._json(*pocketx.chart(one("mint"), one("tf") or "1m"))
+            if rule == "traders": return self._json(*pocketx.traders(one("mint")))
+            if rule == "trader":
+                # QuickNode fallback only within the shared daily credit cap, and at most 10 fresh trader reads per wallet per hour
+                allow = LIM.hit(("w", "trader_chain", w), 10, 3600) == 0
+                return self._json(*pocketx.trader(one("address"), one("mint") or None, walletpnl, _cg_simple, allow_chain=allow))
+            if rule == "holdings": return self._json(*pocketx.holdings(w))
+            if rule == "why": return self._json(*pocketx.why(one("mint")))
+            if rule == "devwatches":
+                if not chat_for(w): return self._json(200, {"linked": False, "mints": []})
+                st, out = bag_action(w, "-", "dw:list", need_held=False)
+                return self._json(st, {"linked": True, "mints": out.get("mints") or [], "max": out.get("max"), "on": out.get("on")} if st == 200 else out)
         except Exception as e:
             sys.stderr.write(f"pocket error {type(e).__name__}: {e}\n"); return self._json(500, {"error": "server", "message": "Something went wrong. Pull to try again."})
 
     def do_POST(self):
         path = urlparse(self.path).path; ip = self._ip()
         rule = {"/pocket/api/auth": "auth", "/pocket/api/session/refresh": "refresh", "/pocket/api/signout": "signout", "/pocket/api/link": "link",
-                "/pocket/api/bag/check": "check", "/pocket/api/bag/writeoff": "writeoff", "/pocket/api/unlink": "unlink"}.get(path)
+                "/pocket/api/bag/check": "check", "/pocket/api/bag/writeoff": "writeoff", "/pocket/api/unlink": "unlink",
+                "/pocket/api/practice/sell": "sell", "/pocket/api/practice/tpsl": "tpsl", "/pocket/api/practice/buy": "buy",
+                "/pocket/api/practice/confirm": "confirm", "/pocket/api/devwatch": "devwatch"}.get(path)
         if not rule: return self._json(404, {"error": "not_found"})
         if rule == "auth" and LIM.count(("authfail", ip), 600) >= 10:
             return self._json(429, {"error": "slow_down", "message": "Too many failed sign-ins. Try again in a few minutes."}, retry=300)
@@ -302,6 +344,7 @@ class H(BaseHTTPRequestHandler):
         claimed = b.get("wallet") if rule == "auth" and isinstance(b.get("wallet"), str) and len(b["wallet"]) <= 44 else None
         extra = [(("ip", "post_all", ip), 40, 60)]
         if rule == "writeoff": extra.append((("w", "writeoff_h", w or ""), 20, 3600))
+        if rule in ("sell", "buy"): extra.append((("w", rule + "_h", w or ""), 60, 3600))
         if rule == "auth": extra.append((("ip", "auth_h", ip), 60, 3600))
         if self._limit(rule, w or claimed, extra): return
         try:
@@ -329,6 +372,29 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {"linked": True})
             if rule in ("check", "writeoff"):
                 return self._json(*bag_action(w, b.get("token"), rule))
+            if rule == "sell":
+                pct = b.get("pct")
+                if pct not in SELL_PCTS: return self._json(400, {"error": "bad_request", "message": "Pick 25%, 50% or all."})
+                return self._json(*bag_action(w, b.get("token"), f"sell:{pct}"))
+            if rule == "tpsl":
+                kind, val = b.get("kind"), b.get("value")
+                if kind == "off": act = "tpsl:off"
+                elif kind in ("tp", "sl") and (val == "off" or isinstance(val, (int, float))): act = f"{kind}:{'off' if val == 'off' else int(val)}"
+                else: return self._json(400, {"error": "bad_request", "message": "Pick one of the preset levels."})
+                return self._json(*bag_action(w, b.get("token"), act))
+            if rule == "buy":
+                usd, chain = b.get("usd"), str(b.get("chain") or "sol").lower()
+                if not isinstance(usd, (int, float)) or not (1 <= usd <= 100000): return self._json(400, {"error": "bad_request", "message": "The amount should be a number, like 25."})
+                if not re.fullmatch(r"[a-z]{2,12}", chain): return self._json(400, {"error": "bad_request", "message": "Unknown chain."})
+                return self._json(*bag_action(w, b.get("token"), f"buyprev:{usd:g}:{chain}", need_held=False))
+            if rule == "confirm":
+                pid, go = b.get("pid"), b.get("confirm")
+                if not isinstance(pid, str) or not re.fullmatch(r"[0-9a-f]{8}", pid): return self._json(400, {"error": "bad_request", "message": "That buy expired. Try again."})
+                return self._json(*bag_action(w, "-", ("buyok:" if go is True else "buyno:") + pid, need_held=False))
+            if rule == "devwatch":
+                tok, on = b.get("token"), b.get("on")
+                if not isinstance(tok, str) or not B58RE.match(tok) or not isinstance(on, bool): return self._json(400, {"error": "bad_request", "message": "That doesn't look like a Solana token address."})
+                return self._json(*bag_action(w, tok, "dw:add" if on else "dw:stop", need_held=False))
             if rule == "unlink":
                 with LK:
                     d = _links(); gone = d.pop(w, None) or {}; _save_links(d)

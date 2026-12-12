@@ -245,6 +245,7 @@ def build(wallet, cg):
         return out
     pts = sol_history(cg)
     pos = {}; closed = {}; days = {}
+    wk_from = time.time() - 7 * 86400; wk = {}   # 1.4.0 weekly card: realized PnL and cost basis of sells in the last 7 days, per token
     for s in swaps:
         usd = s["usd"] if s["usd"] else (s["sol"] * (sol_at(pts, s["ts"]) or 0))
         s["usd_val"] = usd
@@ -262,6 +263,8 @@ def build(wallet, cg):
             p["qty"] -= min(sold, p["qty"]); p["cost"] -= cbasis
             day = time.strftime("%Y-%m-%d", time.gmtime(s["ts"] + 3600))
             days[day] = days.get(day, 0.0) + pl
+            if s["ts"] >= wk_from:
+                w = wk.setdefault(s["mint"], {"pl": 0.0, "cost": 0.0}); w["pl"] += pl; w["cost"] += cbasis
     mints = list(pos.keys())[-90:]
     info = token_info(cg, mints)
     bal = balances(wallet)
@@ -300,5 +303,14 @@ def build(wallet, cg):
         "recent": [{"symbol": (info.get(s["mint"]) or {}).get("symbol") or s["mint"][:4] + "…", "side": "buy" if s["qty"] > 0 else "sell",
                     "usd": round(abs(s["usd_val"]), 2), "ts": s["ts"], "sig": s["sig"]} for s in reversed(swaps[-12:])],
         "balances_ok": bal is not None})
+    # Weekly snapshot. pct = realized profit from sells in the last 7 days / the average-cost basis of what was sold.
+    wrows = [{"mint": m, "symbol": (info.get(m) or {}).get("symbol") or (m[:4] + "…"), "pl": round(v["pl"], 2),
+              "pct": round(v["pl"] / v["cost"] * 100, 1) if v["cost"] > 0 else None} for m, v in wk.items() if v["cost"] > 0]
+    if wrows:
+        wpl = sum(v["pl"] for v in wk.values()); wcost = sum(v["cost"] for v in wk.values())
+        out["week"] = {"from": int(wk_from), "realized": round(wpl, 2), "cost": round(wcost, 2), "pct": round(wpl / wcost * 100, 1) if wcost > 0 else None,
+                       "closes": len(wrows), "best": max(wrows, key=lambda r: r["pct"] if r["pct"] is not None else -1e9),
+                       "worst": min(wrows, key=lambda r: r["pct"] if r["pct"] is not None else 1e9),
+                       "definition": "Realized profit from your sells in the last 7 days, divided by what those tokens cost you (average cost)."}
     with _LK: _RES[wallet] = (time.time(), out)
     return out
