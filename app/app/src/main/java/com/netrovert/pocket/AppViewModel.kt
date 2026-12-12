@@ -8,7 +8,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.util.Base64
 import androidx.activity.ComponentActivity
-import androidx.lifecycle.lifecycleScope
 import com.solanamobile.seekerconnect.DappIdentity
 import com.solanamobile.seekerconnect.SeekerConnect
 import com.solanamobile.seekerconnect.SeekerConnectConfig
@@ -202,8 +201,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Sign in = template wallet flow + our server: Seeker Connect connects the wallet and signs the one-time
      * server challenge (SIWS-bound message from /challenge), then /auth checks that signature and hands back a session.
+     *
+     * 1.4.0: connect and sign run in ONE Seeker Connect wallet session (transact { signMessages }), so the wallet opens once
+     * and the template's "Continue in your wallet" card is raised and cleared once. 1.3.x ran connect() and signMessages()
+     * as two wallet launches, which raised the card twice and could leave the second one up after the sign-in finished.
+     * The signed bytes are still the server's message exactly as /challenge sent it. Runs on viewModelScope so an activity
+     * recreation can't cancel it halfway; the screen only changes after the wallet interaction has settled.
      */
-    fun connect(host: ComponentActivity) = host.lifecycleScope.launch {
+    fun connect(host: ComponentActivity) = viewModelScope.launch {
         if (busy) return@launch
         busy = true; error = null
         try {
@@ -213,9 +218,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val msg = challenge!!.getString("message"); challenge = null
             val (address, signatureB64) = try {
-                val address = walletAddress ?: seekerConnect.connect(host).accounts.first().address
-                val signature = seekerConnect.signMessages(host, listOf(address), listOf(msg.encodeToByteArray())).single()
-                address to Base64.encodeToString(signature, Base64.NO_WRAP)
+                seekerConnect.transact(host) { auth ->
+                    val address = auth.accounts.first().address
+                    val signature = signMessages(listOf(address), listOf(msg.encodeToByteArray())).single()
+                    address to Base64.encodeToString(signature, Base64.NO_WRAP)
+                }
             } catch (e: SeekerConnectException) {
                 error = walletMessage(e.code)
                 // A stale or refused wallet authorization is dropped, so the next tap starts a fresh connect.
