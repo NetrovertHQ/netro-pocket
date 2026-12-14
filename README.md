@@ -30,6 +30,25 @@ Netro Pocket is a native Android app (Kotlin and Jetpack Compose) from the team 
 
 Pocket is read-only for your wallet. It never holds keys, never signs transactions and never trades with real funds. Practice actions use fake money and run inside the Netro Signal bot.
 
+## How CoinGecko API is used
+All CoinGecko calls run on our server (`server/pocketapi.py`, `server/walletpnl.py`, `server/pocketx.py`). The app never calls CoinGecko directly, and the key stays on the server.
+
+| Endpoint | What it powers |
+|---|---|
+| `/onchain/simple/networks/solana/token_price/{addresses}` | USD price and 24h change for open bags, wallet swaps and the "Your tokens" watchlist |
+| `/onchain/networks/solana/tokens/multi/{addresses}` | Token symbol, name and logo for bags, swaps, practice bags and the watchlist (logos since 1.4.2) |
+| `/coins/solana/market_chart` | SOL price history, used to price swaps made in SOL |
+| `/onchain/wallets/{wallet}/balances` | Your tokenized stocks and real-world assets |
+| `/coins/markets` (by category) | The Stock or RWA tag on those holdings |
+| `/onchain/networks/solana/tokens/{token}/ohlcv/{timeframe}` | The candle chart on a bag or token (30s, 1m, 5m or 15m) |
+| `/onchain/networks/solana/tokens/{token}/top_traders` | Top traders on a token, by realized profit |
+| `/onchain/networks/solana/wallets/{wallet}/trades` | A top trader's recent buys |
+| `/simple/price` | BTC, SOL, ETH and BNB prices on the Market tab |
+| `/global` | Total crypto market cap on the Market tab |
+| "Why it moved" (via the Netro Signal bot's `cgmove`) | `/global`, `/simple/price`, `/coins/top_gainers_losers`, `/onchain/networks/solana/trending_pools`, `/onchain/categories` and `/onchain/networks/solana/pools/{pool}/ohlcv/day` |
+
+Your wallet's swaps themselves are read from Solana by our server, then priced with CoinGecko to work out PnL, win rate and best and worst trades. Every data screen shows a CoinGecko credit ("Prices by CoinGecko", "Data by CoinGecko" or "Live prices by CoinGecko") with the CoinGecko mark.
+
 ## Data attribution
 Prices and market data come from the **[CoinGecko API](https://www.coingecko.com/en/api?utm_source=netropocket&utm_medium=referral)**. Every data screen in the app shows "by CoinGecko" with the CoinGecko mark. The CoinGecko key lives only on our server and is never shipped in the APK.
 
@@ -68,6 +87,15 @@ pocketq.py inside the Netro Signal bot process → practice.writeoff / sell / TP
 - The app stores the session in Android Keystore-encrypted storage, allows HTTPS only, and disables backups.
 - API host is `pocket.netroverthq.com`, with `96-30-198-115.sslip.io` as a fallback. Rate limits per IP and per wallet on every endpoint, stricter on sign-in, link and write-off.
 - The service runs sandboxed under systemd. Practice write-offs only touch the signed-in user's own exact token.
+
+## How Solana Mobile is used
+- **Official template:** the Android project in `app/` starts from Solana Mobile's `kotlin-compose-minimal` template, created with `npx solana-mobile@0.6.0 create` (template commit `6a270d2`, merged in commit `3dbe7e6`). The CLI output is in [`docs/template-create-output.txt`](docs/template-create-output.txt).
+- **Seeker Connect / Mobile Wallet Adapter:** sign-in uses the template's Seeker Connect setup (`seeker-connect` 0.2.0), which runs on Mobile Wallet Adapter. On a Seeker that is the Seeker Wallet. On other Android phones it is any MWA wallet, such as Phantom or Solflare. Connect and sign happen in one wallet session (`transact { signMessages }`).
+- **Read-only:** the only thing you sign is a one-time sign-in message from our server. It is free and moves no funds. The app never holds keys, never signs transactions and never trades with real funds.
+- **Solana dApp Store:** Netro Pocket 1.4.2 is live on the Solana dApp Store. The APK is also on the [latest release](../../releases/latest).
+
+## Screenshots
+Screenshots from the app will be added here.
 
 ## Build the APK
 Requirements: JDK 17 or newer and the Android SDK (platform 37, as set by the template; the Android Gradle plugin downloads it if missing). Run Gradle from `app/`.
