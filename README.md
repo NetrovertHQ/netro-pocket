@@ -2,9 +2,9 @@
 
 **your wallet's trades, live in your pocket**
 
-connect your Solana wallet and see your real PnL, bags and best trades, priced live by CoinGecko.
+connect your Solana wallet and see your real PnL, bags and best trades, priced live by Coingecko.
 
-Netro Pocket is a native Android app (Kotlin and Jetpack Compose) from the team behind [Netro Signal](https://t.me/netrosignal_bot). Built in December 2026 for the **Superteam x CoinGecko Long Tail hackathon (Seeker track)**.
+Netro Pocket is a native Android app (Kotlin and Jetpack Compose) from the team behind [Netro Signal](https://t.me/netrosignal_bot). Built in December 2026 for the **Superteam x Coingecko Long Tail hackathon (Seeker track)**.
 
 - **Built from Solana Mobile's kotlin-compose-minimal template (`npx solana-mobile create`).** The Android project in `app/` starts from the unmodified template commit `6a270d2` ("chore: initial commit", made by `npx solana-mobile@0.6.0 create netro-pocket-tpl --template kotlin-compose-minimal` on Dec 7, 2026), merged into this repo in commit `3dbe7e6`. The CLI output is in [`docs/template-create-output.txt`](docs/template-create-output.txt). The wallet connection is the template's Seeker Connect setup.
 - **Built for Long Tail, after the Dec 1, 2026 start:** every commit in this repo is dated Dec 7, 2026 (`git log --reverse`).
@@ -15,7 +15,7 @@ Netro Pocket is a native Android app (Kotlin and Jetpack Compose) from the team 
   - total, realized and unrealized PnL (average-cost method)
   - win rate on closed tokens
   - a 7-day or 30-day realized PnL chart
-  - open bags priced live by CoinGecko
+  - open bags priced live by Coingecko
   - best and worst trade, and your recent swaps
   - **1.4.0:** tap a bag for a light price chart (30s, 1m, 5m or 15m, one line, from CoinGecko onchain OHLCV) and its top traders
   - **1.4.0:** tokenized stocks and real-world assets you hold (from CoinGecko wallet balances) in the same rows, with a small **Stock** or **RWA** tag
@@ -30,8 +30,8 @@ Netro Pocket is a native Android app (Kotlin and Jetpack Compose) from the team 
 
 Pocket is read-only for your wallet. It never holds keys, never signs transactions and never trades with real funds. Practice actions use fake money and run inside the Netro Signal bot.
 
-## How CoinGecko API is used
-All CoinGecko calls run on our server (`server/pocketapi.py`, `server/walletpnl.py`, `server/pocketx.py`). The app never calls CoinGecko directly, and the key stays on the server.
+## How Coingecko API is used
+All Coingecko calls run on our server (`server/pocketapi.py`, `server/walletpnl.py`, `server/pocketx.py`). The app never calls CoinGecko directly, and the key stays on the server.
 
 | Endpoint | What it powers |
 |---|---|
